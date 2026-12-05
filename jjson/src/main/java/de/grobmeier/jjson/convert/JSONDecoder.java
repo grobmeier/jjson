@@ -21,6 +21,7 @@ import java.util.Locale;
 
 import de.grobmeier.jjson.JSONArray;
 import de.grobmeier.jjson.JSONBoolean;
+import de.grobmeier.jjson.JSONDepthLimitException;
 import de.grobmeier.jjson.JSONNull;
 import de.grobmeier.jjson.JSONNumber;
 import de.grobmeier.jjson.JSONObject;
@@ -31,17 +32,41 @@ import de.grobmeier.jjson.JSONValue;
  * 
  */
 public class JSONDecoder {
+    static final int DEFAULT_MAX_DEPTH = 128;
+
     // Use English locale, cause the json spec allows only . as seperator
     private static NumberFormat numberFormat = 
         NumberFormat.getInstance(Locale.ENGLISH);
     
-    private JSONReader reader = null;
+    private final JSONReader reader;
+    private final int maxDepth;
+    private int containerDepth;
 
     /**
-     * @param json the json string
+     * Creates a decoder with a maximum nesting depth of 128.
+     * @param json the JSON string
      */
     public JSONDecoder(final String json) {
+        this(json, DEFAULT_MAX_DEPTH);
+    }
+
+    /**
+     * Creates a decoder with the specified maximum nesting depth.
+     * A root object or array has depth one. Scalar values do not increase depth.
+     * @param json the JSON string
+     * @param maxDepth the maximum number of containers along one path
+     * @throws IllegalArgumentException if the limit is less than one
+     */
+    public JSONDecoder(final String json, final int maxDepth) {
+        this.maxDepth = validateMaxDepth(maxDepth);
         reader = new JSONReader(json);
+    }
+
+    static int validateMaxDepth(int maxDepth) {
+        if (maxDepth < 1) {
+            throw new IllegalArgumentException("Maximum JSON nesting depth must be at least one");
+        }
+        return maxDepth;
     }
     
     private final static char CONTROL = '\\';
@@ -203,15 +228,26 @@ public class JSONDecoder {
         return false;
     }
     
+    /**
+     * Decodes the current JSON value.
+     * @return the decoded value
+     * @throws JSONDepthLimitException if an object or array exceeds the nesting limit
+     */
     public JSONValue decode() {
         char current = reader.current();
         
-        if(current == Opener.OBJECT.sign) {
-            return decodeObject();
+        if (current == Opener.OBJECT.sign || current == Opener.ARRAY.sign) {
+            if (containerDepth >= maxDepth) {
+                throw new JSONDepthLimitException(maxDepth);
+            }
+            containerDepth++;
+            try {
+                return current == Opener.OBJECT.sign ? decodeObject() : decodeArray();
+            } finally {
+                containerDepth--;
+            }
         } else if(current == Opener.STRING.sign) {
             return decodeString();
-        } else if(current == Opener.ARRAY.sign) {
-            return decodeArray();
         } else if(
             Character.isDigit(current) || 
             current == Opener.MINUS.sign ||

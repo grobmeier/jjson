@@ -15,11 +15,11 @@
  */
 package de.grobmeier.jjson.convert;
 
-import junit.framework.Assert;
+import de.grobmeier.jjson.JSONDepthLimitException;
+import de.grobmeier.jjson.JSONException;
 
+import org.junit.Assert;
 import org.junit.Test;
-
-import de.grobmeier.jjson.convert.JSONAnnotationDecoder;
 
 public class JSONAnnotationDecoderTest {
 
@@ -41,4 +41,20 @@ public class JSONAnnotationDecoderTest {
         Assert.assertEquals(3,result.getPrimitiveString().length);
     }
 
+    @Test
+    public void testCustomNestingLimitBeforeBinding() throws JSONException {
+        JSONAnnotationDecoder decoder = new JSONAnnotationDecoder(1);
+        JSONException exception = Assert.assertThrows(JSONException.class,
+                () -> decoder.decode(AnnotatedSetTestClass.class, "{\"nested\":{\"mystring\":\"value\"}}"));
+        Assert.assertEquals("Maximum JSON nesting depth of 1 exceeded", exception.getMessage());
+        Assert.assertTrue(exception.getCause() instanceof JSONDepthLimitException);
+
+        AnnotatedSetTestClass result = decoder.decode(AnnotatedSetTestClass.class, "{\"test1\":\"value\"}");
+        Assert.assertEquals("value", result.getTest1());
+    }
+
+    @Test
+    public void testNestingLimitMustBePositive() {
+        Assert.assertThrows(IllegalArgumentException.class, () -> new JSONAnnotationDecoder(0));
+    }
 }
