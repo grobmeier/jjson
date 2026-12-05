@@ -15,6 +15,9 @@
  */
 package de.grobmeier.jjson.convert;
 
+import de.grobmeier.jjson.JSONArray;
+import de.grobmeier.jjson.JSONDepthLimitException;
+import de.grobmeier.jjson.JSONNull;
 import de.grobmeier.jjson.JSONObject;
 
 import junit.framework.TestCase;
@@ -251,5 +254,64 @@ public class JSONDecoderTest {
     	JSONDecoder decoder = new JSONDecoder(json);
     	JSONValue result = decoder.decode();
     	TestCase.assertEquals(json, result.toJSON());
+    }
+
+    @Test
+    public void testDefaultNestingLimit() {
+        assertNestedArrays(128, new JSONDecoder(nestedArrays(128)).decode());
+
+        JSONDecoder decoder = new JSONDecoder(nestedArrays(129));
+        JSONDepthLimitException exception = Assert.assertThrows(JSONDepthLimitException.class, decoder::decode);
+        Assert.assertEquals("Maximum JSON nesting depth of 128 exceeded", exception.getMessage());
+    }
+
+    @Test
+    public void testHigherNestingLimit() {
+        assertNestedArrays(129, new JSONDecoder(nestedArrays(129), 129).decode());
+    }
+
+    @Test
+    public void testCustomNestingLimitCountsEachPath() {
+        String belowLimit = "{\"value\":[]}";
+        String atLimit = "[{\"value\":[\"[]{}\"]},{\"value\":[]}]";
+        Assert.assertEquals(belowLimit, new JSONDecoder(belowLimit, 3).decode().toJSON());
+        Assert.assertEquals(atLimit, new JSONDecoder(atLimit, 3).decode().toJSON());
+    }
+
+    @Test
+    public void testCustomNestingLimitRejectsObjectsAndArrays() {
+        JSONDecoder objectDecoder = new JSONDecoder("{\"value\":[{}]}", 2);
+        JSONDecoder arrayDecoder = new JSONDecoder("{\"value\":{\"child\":[]}}", 2);
+        JSONDepthLimitException objectError = Assert.assertThrows(JSONDepthLimitException.class, objectDecoder::decode);
+        JSONDepthLimitException arrayError = Assert.assertThrows(JSONDepthLimitException.class, arrayDecoder::decode);
+        Assert.assertEquals("Maximum JSON nesting depth of 2 exceeded", objectError.getMessage());
+        Assert.assertEquals(objectError.getMessage(), arrayError.getMessage());
+    }
+
+    @Test
+    public void testNestingLimitMustBePositive() {
+        Assert.assertThrows(IllegalArgumentException.class, () -> new JSONDecoder("null", 0));
+        Assert.assertThrows(IllegalArgumentException.class, () -> new JSONDecoder("null", -1));
+    }
+
+    private static String nestedArrays(int depth) {
+        StringBuilder json = new StringBuilder();
+        for (int level = 0; level < depth; level++) {
+            json.append('[');
+        }
+        json.append("null");
+        for (int level = 0; level < depth; level++) {
+            json.append(']');
+        }
+        return json.toString();
+    }
+
+    private static void assertNestedArrays(int depth, JSONValue value) {
+        for (int level = 0; level < depth; level++) {
+            JSONArray array = (JSONArray) value;
+            Assert.assertEquals(1, array.getValue().size());
+            value = array.getValue().get(0);
+        }
+        Assert.assertTrue(value instanceof JSONNull);
     }
 }

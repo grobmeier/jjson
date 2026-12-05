@@ -26,6 +26,7 @@ import java.util.Set;
 
 import de.grobmeier.jjson.JSONArray;
 import de.grobmeier.jjson.JSONBoolean;
+import de.grobmeier.jjson.JSONDepthLimitException;
 import de.grobmeier.jjson.JSONException;
 import de.grobmeier.jjson.JSONObject;
 import de.grobmeier.jjson.JSONString;
@@ -33,9 +34,32 @@ import de.grobmeier.jjson.JSONValue;
 
 public class JSONAnnotationDecoder {
 
+    private final int maxDepth;
+
+    /**
+     * Creates a decoder with a maximum nesting depth of 128.
+     */
+    public JSONAnnotationDecoder() {
+        this(JSONDecoder.DEFAULT_MAX_DEPTH);
+    }
+
+    /**
+     * Creates a decoder with the specified maximum nesting depth.
+     * @param maxDepth the maximum number of containers along one path
+     * @throws IllegalArgumentException if the limit is less than one
+     */
+    public JSONAnnotationDecoder(int maxDepth) {
+        this.maxDepth = JSONDecoder.validateMaxDepth(maxDepth);
+    }
+
     public <T> T decode(Class<T> t, final String json) throws JSONException {
-        JSONDecoder decoder = new JSONDecoder(json);
-        JSONValue value = decoder.decode();
+        JSONDecoder decoder = new JSONDecoder(json, maxDepth);
+        JSONValue value;
+        try {
+            value = decoder.decode();
+        } catch (JSONDepthLimitException e) {
+            throw new JSONException(e.getMessage(), e);
+        }
         JSONObject source = null;
         if (!(value instanceof JSONObject)) {
             throw new JSONException("Decoder expected JSON Object String");
