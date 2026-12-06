@@ -4,12 +4,12 @@
     <parent>
         <artifactId>parent</artifactId>
         <groupId>de.grobmeier.json</groupId>
-        <version>9</version>
+        <version>10-SNAPSHOT</version>
     </parent>
 
     <artifactId>jjson-struts2</artifactId>
     <packaging>jar</packaging>
-    <version>0.0.11</version>
+    <version>0.0.12-SNAPSHOT</version>
     <name>jjson-struts2</name>
     
     <description>
@@ -45,7 +45,7 @@
         <url>https://github.com/grobmeier/jjson</url>
         <connection>scm:git:git://github.com/grobmeier/jjson.git</connection>
         <developerConnection>scm:git:git@github.com:grobmeier/jjson.git</developerConnection>
-      <tag>parent-9</tag>
+      <tag>HEAD</tag>
   </scm>
 
     <mailingLists>
@@ -66,7 +66,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <struts2.version>6.10.0</struts2.version>
-        <jjson.version>0.1.9</jjson.version>
+        <jjson.version>0.1.10-SNAPSHOT</jjson.version>
     </properties> 
     
     <build>
