@@ -20,12 +20,12 @@
     <parent>
         <artifactId>parent</artifactId>
         <groupId>de.grobmeier.json</groupId>
-        <version>9-SNAPSHOT</version>
+        <version>9</version>
     </parent>
 
     <artifactId>jjson</artifactId>
     <packaging>jar</packaging>
-    <version>0.1.9-SNAPSHOT</version>
+    <version>0.1.9</version>
     <name>jjson</name>
     <description>
         JJSON is a pure Java lib dealing with JSON. It does not need dependencies and is easy to use.
@@ -43,7 +43,7 @@
         <url>https://github.com/grobmeier/jjson</url>
         <connection>scm:git:git://github.com/grobmeier/jjson.git</connection>
         <developerConnection>scm:git:git@github.com:grobmeier/jjson.git</developerConnection>
-        <tag>jjson-0.1.5</tag>
+        <tag>parent-9</tag>
     </scm>
 
     <mailingLists>
@@ -170,8 +170,8 @@
                                 <configuration>
                                     <requireSbom>true</requireSbom>
                                     <rules>
-                                        <completeness/>
-                                        <checksum/>
+                                        <completeness />
+                                        <checksum />
                                         <validateReferences>
                                             <failOnDependencies>false</failOnDependencies>
                                         </validateReferences>
