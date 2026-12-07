@@ -26,7 +26,7 @@ Core library:
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.1.8</version>
+  <version>0.1.9</version>
 </dependency>
 ```
 
@@ -36,7 +36,7 @@ Struts 2 plugin:
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson-struts2</artifactId>
-  <version>0.0.10</version>
+  <version>0.0.11</version>
 </dependency>
 ```
 
