@@ -15,6 +15,7 @@
  */
 package de.grobmeier.jjson.convert;
 
+import de.grobmeier.jjson.JSONDepthLimitException;
 import de.grobmeier.jjson.JSONException;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringEscapeUtils;
@@ -36,11 +37,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.UUID;
 
 /**
- * 
+ * Encodes annotated objects, maps, collections, and arrays as JSON.
+ * Map keys may be strings, boxed primitives, UUIDs, or enum constants.
+ * Enum keys use their declared names. Null and unsupported keys cause a
+ * {@link JSONException}. Convert other keys to strings before encoding.
  */
 public class JSONAnnotationEncoder {
+    private static final int DEFAULT_MAX_DEPTH = 32;
+
 	// Key signs
     // TODO: use already defined Openener/Closer Enums from basic decoder
     private static final String QUOTE = "\"";
@@ -63,6 +70,24 @@ public class JSONAnnotationEncoder {
 	
 	// Special values
     private final static String NULL = "null";
+
+    private final int maxDepth;
+
+    /** Creates an encoder with a maximum nesting depth of 32. */
+    public JSONAnnotationEncoder() {
+        this(DEFAULT_MAX_DEPTH);
+    }
+
+    /**
+     * Creates an encoder with the specified maximum nesting depth.
+     * A root object or array has depth one. Scalar values do not increase depth.
+     * Encoding is recursive. Choose a limit that fits the available thread stack.
+     * @param maxDepth the maximum number of containers along one path
+     * @throws IllegalArgumentException if the limit is less than one
+     */
+    public JSONAnnotationEncoder(int maxDepth) {
+        this.maxDepth = JSONDecoder.validateMaxDepth(maxDepth);
+    }
     
     public String encode(Object result) throws JSONException {
        StringBuilder builder = new StringBuilder();
@@ -81,6 +106,10 @@ public class JSONAnnotationEncoder {
         if (tracked) {
             if (stack.containsKey(result)) {
                 throw new JSONException("Cyclic object graph cannot be encoded as JSON");
+            }
+            if (stack.size() >= maxDepth) {
+                JSONDepthLimitException limit = new JSONDepthLimitException(maxDepth);
+                throw new JSONException(limit.getMessage(), limit);
             }
             stack.put(result, Boolean.TRUE);
         }
@@ -179,11 +208,29 @@ public class JSONAnnotationEncoder {
                 first = false;
             }
 			Entry<Object, Object> entry = (Entry<Object, Object>) iterator.next();
-			encodeString(entry.getKey().toString(), builder, annotation);
+			encodeString(mapKey(entry.getKey()), builder, annotation);
 			builder.append(COLON);
 			encode(entry.getValue(), builder, null, stack);
 		}
     	builder.append(BRACKET_RIGHT);
+    }
+
+    private String mapKey(Object key) throws JSONException {
+        if (key instanceof String) {
+            return (String) key;
+        }
+        if (key instanceof Enum<?>) {
+            return ((Enum<?>) key).name();
+        }
+        if (key instanceof Boolean || key instanceof Character || key instanceof Byte
+                || key instanceof Short || key instanceof Integer || key instanceof Long
+                || key instanceof Float || key instanceof Double || key instanceof UUID) {
+            return key.toString();
+        }
+        if (key == null) {
+            throw new JSONException("JSON map keys cannot be null");
+        }
+        throw new JSONException("Unsupported JSON map key type: " + key.getClass().getName());
     }
     
     private void encodeCollection(Collection<Object> result, StringBuilder builder,

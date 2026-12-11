@@ -15,19 +15,25 @@
  */
 package de.grobmeier.jjson.convert;
 
+import de.grobmeier.jjson.JSONDepthLimitException;
 import de.grobmeier.jjson.JSONException;
 import junit.framework.TestCase;
 
+import org.junit.Assert;
 import org.junit.Test;
 
 import de.grobmeier.jjson.convert.JSONAnnotationEncoder;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 public class JSONAnnotationEncoderTest {
@@ -150,6 +156,43 @@ public class JSONAnnotationEncoderTest {
         TestCase.assertEquals("{\"inner\":{\"name\":\"value\"}}", json);
     }
 
+    @Test
+    public void testSupportedMapKeysUseStringNames() throws JSONException {
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder();
+        Assert.assertEquals("{\"a\\\"b\":true}", encoder.encode(Collections.singletonMap("a\"b", true)));
+        Assert.assertEquals("{\"42\":true}", encoder.encode(Collections.singletonMap(42, true)));
+        Assert.assertEquals("{\"READY\":true}", encoder.encode(Collections.singletonMap(Status.READY, true)));
+
+        String id = "12345678-1234-1234-1234-123456789abc";
+        Assert.assertEquals("{\"" + id + "\":true}", encoder.encode(Collections.singletonMap(UUID.fromString(id), true)));
+    }
+
+    @Test
+    public void testUnsupportedMapKeyDoesNotCallToString() {
+        AtomicBoolean converted = new AtomicBoolean();
+        Object key = new Object() {
+            @Override
+            public String toString() {
+                converted.set(true);
+                return "custom";
+            }
+        };
+
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder();
+        JSONException error = Assert.assertThrows(JSONException.class,
+                () -> encoder.encode(Collections.singletonMap(key, true)));
+        Assert.assertEquals("Unsupported JSON map key type: " + key.getClass().getName(), error.getMessage());
+        Assert.assertFalse(converted.get());
+    }
+
+    @Test
+    public void testNullMapKeyThrowsJSONException() {
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder();
+        JSONException error = Assert.assertThrows(JSONException.class,
+                () -> encoder.encode(Collections.singletonMap(null, true)));
+        Assert.assertEquals("JSON map keys cannot be null", error.getMessage());
+    }
+
     @Test(expected = JSONException.class)
     public void testSelfReferencingMapThrowsJSONException() throws Exception {
         Map<String, Object> map = new HashMap<String, Object>();
@@ -166,6 +209,95 @@ public class JSONAnnotationEncoderTest {
 
         JSONAnnotationEncoder encoder = new JSONAnnotationEncoder();
         encoder.encode(list);
+    }
+
+    @Test
+    public void testDefaultNestingLimit() throws JSONException {
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder();
+        assertNestedChild(32, encoder.encode(nestedMaps(32)));
+
+        Object value = nestedMaps(33);
+        JSONException error = Assert.assertThrows(JSONException.class, () -> encoder.encode(value));
+        Assert.assertEquals("Maximum JSON nesting depth of 32 exceeded", error.getMessage());
+        Assert.assertTrue(error.getCause() instanceof JSONDepthLimitException);
+        assertNestedChild(33, new JSONAnnotationEncoder(33).encode(value));
+    }
+
+    @Test
+    public void testAnnotatedObjectsAtDefaultNestingLimit() throws JSONException {
+        NestedValue value = null;
+        for (int level = 0; level < 32; level++) {
+            value = new NestedValue(value);
+        }
+        assertNestedChild(32, new JSONAnnotationEncoder().encode(value));
+    }
+
+    @Test
+    public void testCustomNestingLimitForEachPath() throws JSONException {
+        Map<String, String> child = Collections.singletonMap("value", "[]{}");
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder(2);
+        Assert.assertEquals("{\"value\":\"[]{}\"}", encoder.encode(child));
+        Assert.assertEquals("[{\"value\":\"[]{}\"},{\"value\":\"[]{}\"}]", encoder.encode(Arrays.asList(child, child)));
+        Assert.assertEquals("[]", new JSONAnnotationEncoder(1).encode(new Object[0]));
+    }
+
+    @Test
+    public void testNestingLimitForAnnotatedObjectsAndArrays() throws JSONException {
+        NestedValue value = new NestedValue(new Object[]{Collections.singletonMap("value", true)});
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder(2);
+        JSONException error = Assert.assertThrows(JSONException.class,
+                () -> encoder.encode(value, new StringBuilder(), null));
+        Assert.assertEquals("Maximum JSON nesting depth of 2 exceeded", error.getMessage());
+        Assert.assertEquals("{\"child\":[{\"value\":true}]}", new JSONAnnotationEncoder(3).encode(value));
+        Assert.assertEquals("{\"child\":[]}", encoder.encode(new NestedValue(new Object[0])));
+    }
+
+    @Test
+    public void testEncoderNestingLimitMustBePositive() {
+        Assert.assertThrows(IllegalArgumentException.class, () -> new JSONAnnotationEncoder(0));
+    }
+
+    private static Object nestedMaps(int depth) {
+        Object value = null;
+        for (int level = 0; level < depth; level++) {
+            value = Collections.singletonMap("child", value);
+        }
+        return value;
+    }
+
+    private static void assertNestedChild(int depth, String actual) {
+        StringBuilder expected = new StringBuilder();
+        for (int level = 0; level < depth; level++) {
+            expected.append("{\"child\":");
+        }
+        expected.append("null");
+        for (int level = 0; level < depth; level++) {
+            expected.append('}');
+        }
+        Assert.assertEquals(expected.toString(), actual);
+    }
+
+    private enum Status {
+        READY;
+
+        @Override
+        public String toString() {
+            return "ready";
+        }
+    }
+
+    @JSON
+    public static class NestedValue {
+        private final Object child;
+
+        NestedValue(Object child) {
+            this.child = child;
+        }
+
+        @JSON
+        public Object getChild() {
+            return child;
+        }
     }
 
 }
