@@ -4,12 +4,9 @@
 object model, a parser, and annotation-based POJO mapping.
 
 This software was originally developed for
-[Time & Bill](https://timeandbill.de/), a time tracking application. JJSON is now
-in maintenance mode because Time & Bill has migrated to Spring.
-
-Maintenance mode means that JJSON receives security updates, dependency updates,
-build and release fixes, and compatibility fixes for existing behavior. New
-features are unlikely.
+[Time & Bill](https://timeandbill.de/), a time tracking application. The core
+artifact targets Java 8. For schema-generated readers on Java 17, see the
+[JJSON Codegen Maven Plugin](../jjson-codegen-maven-plugin/README.md).
 
 ## Maven Coordinates
 
@@ -76,6 +73,14 @@ JSONDecoder decoder = new JSONDecoder("{\"key\":\"value\",\"key2\":{\"key3\":\"v
 JSONValue result = decoder.decode();
 String json = result.toJSON();
 ```
+
+The default nesting limit is 128 containers. Use `new JSONDecoder(json, maxDepth)`
+to supply a positive limit. The root object or array counts as depth one.
+Exceeding the limit raises `JSONDepthLimitException`. `JSONAnnotationDecoder`
+reports it as the cause of `JSONException`.
+
+`JSONDepthLimitException` keeps the serialization identifier from JJSON 0.1.9
+so Java object streams written by that release remain readable.
 
 ## Project Status
 
