@@ -7,7 +7,6 @@
     <version>1.0.0</version>
 
     <properties>
-        <jjson.version>11-SNAPSHOT</jjson.version>
         <cyclonedx.reader.package>example.generated</cyclonedx.reader.package>
         <cyclonedx.reader.class>CdxReader</cyclonedx.reader.class>
         <maven.compiler.release>17</maven.compiler.release>

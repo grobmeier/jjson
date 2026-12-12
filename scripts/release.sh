@@ -17,7 +17,7 @@ Usage:
   scripts/release.sh clean
 
 Examples:
-  scripts/release.sh release 11 0.1.11
+  scripts/release.sh release 11 0.2.0
   scripts/release.sh publish-checkout
 
 Requirements:

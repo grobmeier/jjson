@@ -2,8 +2,14 @@
 
 Use Java 17 and Maven 3.9.6 or later. Add [jjson-stream](../jjson-stream/README.md)
 as a dependency.
-Add the plugin with a `generate` execution. Match the plugin and runtime
-versions.
+Add the plugin with a `generate` execution. Set the plugin and runtime to the
+same version.
+
+```xml
+<properties>
+  <jjson.version>11</jjson.version>
+</properties>
+```
 
 ```xml
 <dependency>
@@ -61,8 +67,9 @@ skipped fields and rejects duplicate projected fields. The nesting limit is
 
 The [consumer build](src/it/projection/pom.xml) generates readers for a
 CycloneDX identity projection and a settings contract. From the repository
-root, install the two modules and run the consumer checks. The checks include
-a reader rename and new package on an incremental build.
+root, install the two modules and run the consumer checks. The script uses the
+current reactor version for both modules. The checks include a reader rename
+and new package on an incremental build.
 
 ```sh
 mvn -pl jjson-codegen-maven-plugin,jjson-stream -am -Dgpg.skip=true -Dmaven.javadoc.skip=true install

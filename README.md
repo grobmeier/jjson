@@ -22,7 +22,7 @@ Core library:
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.1.10</version>
+  <version>0.2.0</version>
 </dependency>
 ```
 

@@ -14,7 +14,7 @@ artifact targets Java 8. For schema-generated readers on Java 17, see the
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.1.10</version>
+  <version>0.2.0</version>
 </dependency>
 ```
 
