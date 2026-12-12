@@ -17,17 +17,13 @@ package de.grobmeier.jjson.convert;
 
 import de.grobmeier.jjson.JSONDepthLimitException;
 import de.grobmeier.jjson.JSONException;
-import org.apache.commons.lang3.ArrayUtils;
-import org.apache.commons.lang3.StringEscapeUtils;
-import org.apache.commons.lang3.reflect.FieldUtils;
-import org.apache.commons.lang3.reflect.MethodUtils;
 
-import java.lang.annotation.Annotation;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -47,6 +43,7 @@ import java.util.UUID;
  */
 public class JSONAnnotationEncoder {
     private static final int DEFAULT_MAX_DEPTH = 32;
+    private static final String HEX_DIGITS = "0123456789ABCDEF";
 
 	// Key signs
     // TODO: use already defined Openener/Closer Enums from basic decoder
@@ -270,7 +267,7 @@ public class JSONAnnotationEncoder {
 
 	private int serializeFields(Object c, StringBuilder builder, Map<Object, Boolean> stack)
 			throws JSONException {
-		Field[] fields = FieldUtils.getFieldsWithAnnotation(c.getClass(), JSON.class);
+		List<Field> fields = annotatedFields(c.getClass());
 
         int count = 0;
 		boolean first = true;
@@ -319,14 +316,27 @@ public class JSONAnnotationEncoder {
         return count;
 	}
 
+    private static List<Field> annotatedFields(Class<?> type) {
+        List<Field> fields = new ArrayList<>();
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (field.isAnnotationPresent(JSON.class)) {
+                    fields.add(field);
+                }
+            }
+        }
+        return fields;
+    }
+
 	private void serializeMethods(Object c, StringBuilder builder, int count, Map<Object, Boolean> stack)
             throws JSONException {
 		boolean first = (count == 0);
 
-		Method[] methods = MethodUtils.getMethodsWithAnnotation(c.getClass(), JSON.class);
-
-		for (Method method : methods) {
-		    Annotation annotation = method.getAnnotation(JSON.class);
+		for (Method method : c.getClass().getMethods()) {
+		    JSON annotation = method.getAnnotation(JSON.class);
+		    if (annotation == null) {
+		        continue;
+		    }
 
 			if(!first) {
 				builder.append(COMMA);
@@ -345,9 +355,9 @@ public class JSONAnnotationEncoder {
 					name = name.replaceFirst("get", "");
 					name = name.substring(0, 1).toLowerCase() + name.substring(1);
 				}
-				encodeString(name, builder, (JSON)annotation);
+				encodeString(name, builder, annotation);
 				builder.append(COLON);
-				encode(result, builder, (JSON)annotation, stack);
+				encode(result, builder, annotation, stack);
 			} catch (SecurityException e) {
 				throw new JSONException(e);
 			} catch (IllegalArgumentException e) {
@@ -361,15 +371,50 @@ public class JSONAnnotationEncoder {
 	}
 
     private void encodeString(String string, StringBuilder result, JSON annotation) {
-    	if(string == null) {
+        if (string == null) {
             result.append(NULL);
-        } else {
-        	result.append(QUOTE);
-        	
-        	result.append(StringEscapeUtils.escapeJava(string));
-        	
-        	result.append(QUOTE);
+            return;
         }
+
+        result.append(QUOTE);
+        for (int i = 0; i < string.length(); i++) {
+            char value = string.charAt(i);
+            switch (value) {
+                case '"':
+                    result.append("\\\"");
+                    break;
+                case '\\':
+                    result.append("\\\\");
+                    break;
+                case '\b':
+                    result.append("\\b");
+                    break;
+                case '\f':
+                    result.append("\\f");
+                    break;
+                case '\n':
+                    result.append("\\n");
+                    break;
+                case '\r':
+                    result.append("\\r");
+                    break;
+                case '\t':
+                    result.append("\\t");
+                    break;
+                default:
+                    // Keep the historical escape format, including one escape per UTF-16 code unit.
+                    if (value < 0x20 || value > 0x7f) {
+                        result.append("\\u");
+                        result.append(HEX_DIGITS.charAt(value >>> 12));
+                        result.append(HEX_DIGITS.charAt((value >>> 8) & 0xf));
+                        result.append(HEX_DIGITS.charAt((value >>> 4) & 0xf));
+                        result.append(HEX_DIGITS.charAt(value & 0xf));
+                    } else {
+                        result.append(value);
+                    }
+            }
+        }
+        result.append(QUOTE);
     }
 
     private void encodeInteger(Integer integer, StringBuilder result) {
