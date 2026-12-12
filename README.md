@@ -9,8 +9,6 @@ This software was originally developed for
 ## Modules
 
 - [jjson](jjson/README.md) contains the core JSON model and annotation mapper.
-- [jjson-struts2](jjson-struts2/README) contains a legacy Struts 2 result type
-  for returning JSON responses.
 - [jjson-stream](jjson-stream/README.md) is the dependency-free Java 17 runtime
   for generated readers.
 - [jjson-codegen-maven-plugin](jjson-codegen-maven-plugin/README.md) generates
@@ -28,15 +26,7 @@ Core library:
 </dependency>
 ```
 
-Struts 2 plugin:
-
-```xml
-<dependency>
-  <groupId>de.grobmeier.json</groupId>
-  <artifactId>jjson-struts2</artifactId>
-  <version>0.0.12</version>
-</dependency>
-```
+The legacy `jjson-struts2` adapter ended with version `0.0.12`.
 
 ## Generated readers
 
