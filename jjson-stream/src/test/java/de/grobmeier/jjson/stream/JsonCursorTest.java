@@ -1,0 +1,79 @@
+/*
+ *  Copyright 2026 Christian Grobmeier
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing,
+ *  software distributed under the License is distributed
+ *  on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ *  either express or implied. See the License for the specific
+ *  language governing permissions and limitations under the License.
+ */
+package de.grobmeier.jjson.stream;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.ObjectStreamClass;
+import java.nio.charset.StandardCharsets;
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+
+public class JsonCursorTest {
+    private static final class Cursor extends JsonCursor {
+        Cursor(String source) {
+            super(source.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    public void readsAsciiEscapesAndUtf8AcrossBlockPositions() {
+        for (int offset = 0; offset < Long.BYTES; offset++) {
+            String prefix = "a".repeat(16 + offset);
+            var cursor = new Cursor("\"" + prefix + "\\\"\\\\é😀z\"");
+            assertEquals(prefix + "\"\\é😀z", cursor.readString());
+            cursor.finish();
+        }
+    }
+
+    @Test
+    public void validatesSyntaxWhileSkippingValues() {
+        var cursor = new Cursor("{\"unused\":[-1.25e+2,true,null,{},[\"café\"]]}");
+        cursor.skipValue(0);
+        cursor.finish();
+        var malformed = new Cursor("{\"unused\":[true,]}");
+        assertThrows(JsonReadException.class, () -> malformed.skipValue(0));
+    }
+
+    @Test
+    public void reportsByteOffsetsInUtf8() {
+        var cursor = new Cursor("\"é\"!");
+        assertEquals("é", cursor.readString());
+        var failure = assertThrows(JsonReadException.class, cursor::finish);
+        assertEquals(4, failure.getByteOffset());
+    }
+
+    @Test
+    public void preservesFailureDetailsAcrossSerialization() throws Exception {
+        var cursor = new Cursor("\"é\"!");
+        cursor.readString();
+        var failure = assertThrows(JsonReadException.class, cursor::finish);
+        var bytes = new ByteArrayOutputStream();
+        try (var output = new ObjectOutputStream(bytes)) {
+            output.writeObject(failure);
+        }
+        try (var input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            var restored = (JsonReadException) input.readObject();
+            assertEquals(failure.getMessage(), restored.getMessage());
+            assertEquals(failure.getByteOffset(), restored.getByteOffset());
+        }
+        assertEquals(5715992594638811658L, ObjectStreamClass.lookup(JsonReadException.class).getSerialVersionUID());
+    }
+}

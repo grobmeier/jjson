@@ -28,7 +28,10 @@ jobs:
           cache: maven
 
       - name: Run tests and verify SBOMs
-        run: mvn -B -ntp -Psbom-verifier -Dgpg.skip=true -Dmaven.javadoc.skip=true verify
+        run: mvn -B -ntp -Psbom-verifier -Dgpg.skip=true -Dmaven.javadoc.skip=true install
+
+      - name: Test generated readers in a consumer build
+        run: bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
 
       - name: Upload SBOMs
         if: always()

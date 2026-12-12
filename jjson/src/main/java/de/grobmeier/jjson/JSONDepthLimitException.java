@@ -17,6 +17,7 @@ package de.grobmeier.jjson;
  * Indicates that a JSON object or array exceeds the configured nesting limit.
  */
 public final class JSONDepthLimitException extends IllegalArgumentException {
+    /** Serialization identifier shipped in JJSON 0.1.9. */
     private static final long serialVersionUID = 1L;
 
     public JSONDepthLimitException(int maxDepth) {

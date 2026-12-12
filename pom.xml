@@ -35,6 +35,8 @@
     </organization>
 
     <modules>
+        <module>jjson-stream</module>
+        <module>jjson-codegen-maven-plugin</module>
         <module>jjson</module>
         <module>jjson-struts2</module>
     </modules>
