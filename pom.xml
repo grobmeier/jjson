@@ -36,7 +36,6 @@
 
     <modules>
         <module>jjson</module>
-        <module>jjson-struts2</module>
     </modules>
 
     <issueManagement>
