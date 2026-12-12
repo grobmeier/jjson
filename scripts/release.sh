@@ -10,14 +10,14 @@ export GPG_TTY="${GPG_TTY:-$(tty)}"
 usage() {
   cat <<'USAGE'
 Usage:
-  scripts/release.sh release <parent-version> <jjson-version> <jjson-struts2-version>
-  scripts/release.sh prepare <parent-version> <jjson-version> <jjson-struts2-version>
+  scripts/release.sh release <parent-version> <jjson-version>
+  scripts/release.sh prepare <parent-version> <jjson-version>
   scripts/release.sh perform
   scripts/release.sh publish-checkout
   scripts/release.sh clean
 
 Examples:
-  scripts/release.sh release 9 0.1.9 0.0.11
+  scripts/release.sh release 11 0.1.11
   scripts/release.sh publish-checkout
 
 Requirements:
@@ -74,15 +74,12 @@ warm_gpg() {
 prepare_release() {
   local parent_version="$1"
   local jjson_version="$2"
-  local struts_version="$3"
   local parent_next
   local jjson_next
-  local struts_next
   local tag
 
   parent_next="$(next_snapshot "$parent_version")"
   jjson_next="$(next_snapshot "$jjson_version")"
-  struts_next="$(next_snapshot "$struts_version")"
   tag="parent-${parent_version}"
 
   require_clean_worktree
@@ -94,8 +91,6 @@ prepare_release() {
     -Dproject.dev.de.grobmeier.json:parent="$parent_next" \
     -Dproject.rel.de.grobmeier.json:jjson="$jjson_version" \
     -Dproject.dev.de.grobmeier.json:jjson="$jjson_next" \
-    -Dproject.rel.de.grobmeier.json:jjson-struts2="$struts_version" \
-    -Dproject.dev.de.grobmeier.json:jjson-struts2="$struts_next" \
     -Dtag="$tag"
 }
 
@@ -130,13 +125,13 @@ main() {
 
   case "${1:-}" in
     release)
-      [[ $# -eq 4 ]] || { usage; exit 2; }
-      prepare_release "$2" "$3" "$4"
+      [[ $# -eq 3 ]] || { usage; exit 2; }
+      prepare_release "$2" "$3"
       perform_release
       ;;
     prepare)
-      [[ $# -eq 4 ]] || { usage; exit 2; }
-      prepare_release "$2" "$3" "$4"
+      [[ $# -eq 3 ]] || { usage; exit 2; }
+      prepare_release "$2" "$3"
       ;;
     perform)
       [[ $# -eq 1 ]] || { usage; exit 2; }
