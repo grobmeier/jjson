@@ -25,8 +25,7 @@ artifact targets Java 8. For schema-generated readers on Java 17, see the
 - Create a Java JSON object model from a JSON string.
 - Create a JSON string from the Java JSON object model.
 
-The release artifact shades the small part of Apache Commons Lang used by the
-library, so consumers do not need to manage a Commons Lang dependency for JJSON.
+The core library uses only the Java standard library at runtime.
 
 ## Decode JSON Into A POJO
 

@@ -103,6 +103,17 @@ public class JSONAnnotationEncoderTest {
     }
 
     @Test
+    public void testStringEscapeFormat() throws JSONException {
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder();
+        String input = "text\"\\/\b\f\n\r\t\000\037\177\u0080\u00E9\uD83D\uDE00";
+        String escaped = "text\\\"\\\\/\\b\\f\\n\\r\\t\\u0000\\u001F\177\\u0080\\u00E9\\uD83D\\uDE00";
+
+        Assert.assertEquals("\"" + escaped + "\"", encoder.encode(input));
+        Assert.assertEquals("{\"" + escaped + "\":true}",
+                encoder.encode(Collections.singletonMap(input, true)));
+    }
+
+    @Test
     public void testTreeSet() throws Exception {
         AnnotatedTreeSetTestClass c = new AnnotatedTreeSetTestClass();
 
@@ -140,6 +151,12 @@ public class JSONAnnotationEncoderTest {
         String json = encoder.encode(clazz);
 
         TestCase.assertEquals("{\"value\":\"myvalue\",\"someOtherValue\":\"other\"}", json);
+    }
+
+    @Test
+    public void testInheritedPublicMethodEncoding() throws JSONException {
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder();
+        Assert.assertEquals("{\"inherited\":\"parent\"}", encoder.encode(new MethodChild()));
     }
 
     @Test
@@ -275,6 +292,26 @@ public class JSONAnnotationEncoderTest {
             expected.append('}');
         }
         Assert.assertEquals(expected.toString(), actual);
+    }
+
+    public static class MethodParent {
+        @JSON
+        public String getInherited() {
+            return "parent";
+        }
+
+        @JSON
+        protected String getExcluded() {
+            return "excluded";
+        }
+
+        public String getUnannotated() {
+            return "unannotated";
+        }
+    }
+
+    @JSON
+    public static class MethodChild extends MethodParent {
     }
 
     private enum Status {
