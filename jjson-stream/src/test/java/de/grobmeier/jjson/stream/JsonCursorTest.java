@@ -98,6 +98,21 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void rejectsMalformedUtf8InSelectedAndSkippedStrings() {
+        for (String encoded : new String[] {
+                "80", "c080", "c2", "e09f80", "eda080", "e282", "f08fbfbf", "f4908080", "f5808080"}) {
+            byte[] bytes = java.util.HexFormat.of().parseHex("22" + encoded + "22");
+            var selected = new JsonCursor(bytes) {};
+            var skipped = new JsonCursor(bytes) {};
+            var error = assertThrows(encoded, JsonReadException.class, selected::readString);
+            var ignored = assertThrows(encoded, JsonReadException.class, () -> skipped.skipValue(0));
+            assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+            assertEquals(error.getCode(), ignored.getCode());
+            assertEquals(error.getByteOffset(), ignored.getByteOffset());
+        }
+    }
+
+    @Test
     public void readsProjectedScalarsWithoutRounding() {
         var cursor = new Cursor("[ true, false, 1.00e2, 0.1234567890123456789 ]");
         cursor.expect('[');

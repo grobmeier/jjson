@@ -76,6 +76,15 @@ artifact targets Java 8. The runtime and generator modules target Java 17.
 mvn test
 ```
 
+The [conformance tests](jjson-codegen-maven-plugin/src/test/java/de/grobmeier/jjson/codegen/JsonConformanceTest.java)
+compare JSON syntax and exact decimal values with Jackson Core. They also
+read strings that Jackson writes in UTF-8 and escaped forms. The tests use
+fixed random seeds. Jackson stays in the build tooling. Generated readers
+use only the stream runtime.
+
+Run the [consumer checks](jjson-codegen-maven-plugin/README.md#example)
+to compile and exercise generated readers in a separate Maven project.
+
 Release helper:
 
 ```bash

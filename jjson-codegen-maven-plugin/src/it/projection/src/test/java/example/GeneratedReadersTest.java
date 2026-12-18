@@ -55,6 +55,29 @@ public class GeneratedReadersTest {
     }
 
     @Test
+    public void preservesProjectedValuesAcrossOrderEscapesAndSkippedContainers() {
+        var expected = CdxReader.read(bytes("""
+                {"metadata":{"component":{"name":"démo😀"}},"components":[{"name":"lib"}]}
+                """));
+        String metadata = "\"meta\\u0064ata\":{\"component\":{\"name\":\"d\\u00e9mo\\ud83d\\ude00\"}}";
+        String components = "\"components\":[{\"name\":\"lib\"}]";
+        for (String skipped : List.of("null", "false", "0.3e-4", "\"a\\tb\"", "[]", "{}",
+                "[[],1,{\"k\":[\"é\",null,true]}]", "{\"a\":{},\"b\":[{},[0]]}")) {
+            String extra = "\"other\":" + skipped;
+            for (String members : List.of(extra + "," + components + "," + metadata,
+                    metadata + "," + extra + "," + components, components + "," + metadata + "," + extra)) {
+                assertEquals(members, expected, CdxReader.read(bytes("{\r\n" + members + "\t}")));
+            }
+        }
+        for (String invalid : List.of("[1,]", "01", "1e", "\"\\q\"", "{\"key\":}", "[true false]")) {
+            String input = "{" + metadata + ",\"other\":" + invalid + "," + components + "}";
+            var error = assertThrows(input, JsonReadException.class, () -> CdxReader.read(bytes(input)));
+            assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+            assertTrue(error.getPointer().startsWith("/other"));
+        }
+    }
+
+    @Test
     public void enforcesSettingsContract() {
         var settings = SettingsReader.read(bytes("{\"label\":\"ab😀c\",\"notes\":null}"));
         assertEquals("ab😀c", settings.label());
