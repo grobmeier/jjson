@@ -51,6 +51,23 @@ public class SchemaCompilerTest {
         compile(source);
     }
 
+    @Test
+    public void readsNullableRootThroughLocalReference() throws Exception {
+        Path input = schema("""
+                {"$ref":"#/$defs/Item","$defs":{"Item":{
+                  "title":"Item","type":["object","null"],"required":["name"],
+                  "properties":{"name":{"type":"string"}}}}}
+                """);
+        Path classes = compile(ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
+            var read = loader.loadClass("example.generated.Reader").getMethod("read", byte[].class);
+            assertEquals(null, read.invoke(null, "null".getBytes(StandardCharsets.UTF_8)));
+            var missing = assertThrows(InvocationTargetException.class,
+                    () -> read.invoke(null, "{}".getBytes(StandardCharsets.UTF_8)));
+            assertEquals("/name", ((JsonReadException) missing.getCause()).getPointer());
+        }
+    }
+
     private Path compile(String source) throws Exception {
         Path file = temporary.newFile("Reader.java").toPath();
         Files.writeString(file, source);

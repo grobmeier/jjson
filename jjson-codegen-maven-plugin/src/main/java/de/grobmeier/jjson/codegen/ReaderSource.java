@@ -70,6 +70,11 @@ final class ReaderSource {
             }
             readers.add(object(shape));
         }
+        Value root = contract.root();
+        String rootCall = "reader.read" + root.javaType() + "(0)";
+        if (root.nullable()) {
+            rootCall = "reader.takeNull() ? null : " + rootCall;
+        }
         if (choiceCount > 0) {
             readers.add(choiceMethods.toString());
         }
@@ -77,7 +82,6 @@ final class ReaderSource {
         constants.forEach((value, field) -> bounds.add("    private static final java.math.BigDecimal "
                 + field + " = new java.math.BigDecimal(" + literal(value.toString()) + ");"));
         String name = contract.readerName();
-        String root = contract.root();
         return """
                 %s
                 package %s;
@@ -95,7 +99,7 @@ final class ReaderSource {
 
                     public static %s read(byte[] utf8) {
                         var reader = new %s(utf8);
-                        var document = reader.read%s(0);
+                        var document = %s;
                         reader.finish();
                         return document;
                     }
@@ -103,7 +107,7 @@ final class ReaderSource {
                 %s
                 }
                 """.formatted(GENERATED_HEADER, contract.packageName(), name, bounds + "\n" + records,
-                        name, root, name, root, readers);
+                        name, root.javaType(), name, rootCall, readers);
     }
 
     private static String literal(String text) {

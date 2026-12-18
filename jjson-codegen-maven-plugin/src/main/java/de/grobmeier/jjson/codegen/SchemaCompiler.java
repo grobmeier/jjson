@@ -51,7 +51,7 @@ final class SchemaCompiler {
 
     record Property(int index, String javaName, Value value) {}
     record Shape(String name, Map<String, Property> properties, List<String> required, boolean allowExtra) {}
-    record Contract(String packageName, String readerName, String root, Map<String, Shape> objects) {}
+    record Contract(String packageName, String readerName, Value root, Map<String, Shape> objects) {}
 
     private final Map<String, Object> definitions;
     private final String readerName;
@@ -89,7 +89,7 @@ final class SchemaCompiler {
             compileReference(LOCAL_REFERENCE + name, "$defs");
         }
 
-        return new Contract(packageName, readerName, root.javaType(), objects);
+        return new Contract(packageName, readerName, root, objects);
     }
 
     private Value compileReference(Object value, String location) {
@@ -158,13 +158,13 @@ final class SchemaCompiler {
             return new Value(Kind.ARRAY, "List<" + item.javaType() + ">", nullable,
                     size(schema, location, "Items"), null, item, null);
         }
-        if ("object".equals(type) && !nullable) {
-            return compileObject(schema, location);
+        if ("object".equals(type)) {
+            return compileObject(schema, location, nullable);
         }
         throw new IllegalArgumentException(location + " uses an unsupported type");
     }
 
-    private Value compileObject(Map<String, Object> schema, String location) {
+    private Value compileObject(Map<String, Object> schema, String location, boolean nullable) {
         validateKeywords(schema, location, "type", "title", "properties", "required", "additionalProperties");
         String name = javaName(schema.get("title"), location + ".title", true);
         if (name.equals(readerName) || objects.containsKey(name)) {
@@ -194,7 +194,7 @@ final class SchemaCompiler {
             fields.put(property, new Property(fields.size(), alias, compileValue(definition, path)));
         }
         objects.put(name, new Shape(name, fields, required, allowExtra));
-        return new Value(Kind.OBJECT, name, false, null, null, null, null);
+        return new Value(Kind.OBJECT, name, nullable, null, null, null, null);
     }
 
     private static List<String> requiredNames(Object value, Map<String, Object> fields, String location) {
