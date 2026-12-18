@@ -19,6 +19,7 @@ import de.grobmeier.jjson.JSONArray;
 import de.grobmeier.jjson.JSONDepthLimitException;
 import de.grobmeier.jjson.JSONNull;
 import de.grobmeier.jjson.JSONObject;
+import de.grobmeier.jjson.JSONString;
 
 import junit.framework.TestCase;
 import org.junit.Assert;
@@ -101,6 +102,22 @@ public class JSONDecoderTest {
         TestCase.assertEquals("\"hello, its \\\"ME\\\" again!\"",result.toJSON());
     }
     
+    @Test
+    public void preservesDecodedKeysAndJavaText() throws Exception {
+        String key = "a\"b\\";
+        String value = "4\" display\nC:\\home\\";
+        JSONObject object = new JSONObject();
+        object.put(key, new JSONString(value));
+        String json = "{\"a\\\"b\\\\\":\"4\\\" display\\nC:\\\\home\\\\\"}";
+        Assert.assertEquals(json, object.toJSON());
+        JSONObject decoded = (JSONObject) new JSONDecoder(json).decode();
+        Assert.assertEquals(value, decoded.getValue().get(key).toString());
+        Assert.assertEquals(json, decoded.toJSON());
+        Assert.assertEquals("é/\t", new JSONDecoder("\"\\u00e9\\/\\t\"").decode().toString());
+        Assert.assertEquals(value, new JSONAnnotationDecoder().decode(AnnotatedSetTestClass.class,
+                "{\"test1\":" + new JSONAnnotationEncoder().encode(value) + "}").getTest1());
+    }
+
     @Test
     public final void testDecodeObject() {
         JSONDecoder decoder = new JSONDecoder("{\"key\":\"value\"}");

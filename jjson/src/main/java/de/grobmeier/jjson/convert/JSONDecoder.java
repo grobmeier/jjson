@@ -431,31 +431,49 @@ public class JSONDecoder {
         return result;
     }
     
-    /**
-     * @param input
-     * @return
-     */
     private JSONString decodeString() {
+        while (reader.current() == ' ' && reader.next()) {
+            // Skip spaces before object keys.
+        }
+        if (reader.current() != '"') {
+            throw new IllegalArgumentException("Expected a JSON string");
+        }
         StringBuilder result = new StringBuilder();
-        
-        while(reader.current()==' ') {
-        	reader.next();
-        }
-        
-        if(reader.current() == Opener.STRING.sign) {
-            while(reader.next()) {
-                char temp = reader.current();
-                // Strings cannot have a opener inside
-                if(Opener.STRING.sign == temp) {
-                	if(CONTROL != reader.readBefore()) {
-                		break;
-                	}
-                }
-                result.append(temp);
+        while (reader.next()) {
+            char ch = reader.current();
+            if (ch == '"') {
+                return new JSONString(result.toString());
             }
-        } else {
-            return new JSONString("");
+            if (ch == '\\') {
+                ch = decodeEscape();
+            }
+            result.append(ch);
         }
-        return new JSONString(result.toString());
+        throw new IllegalArgumentException("Unterminated JSON string");
+    }
+
+    private char decodeEscape() {
+        if (!reader.next()) {
+            throw new IllegalArgumentException("Incomplete JSON escape");
+        }
+        switch (reader.current()) {
+            case '"': case '\\': case '/': return reader.current();
+            case 'b': return '\b';
+            case 'f': return '\f';
+            case 'n': return '\n';
+            case 'r': return '\r';
+            case 't': return '\t';
+            case 'u':
+                int value = 0;
+                for (int i = 0; i < 4; i++) {
+                    int digit = reader.next() ? Character.digit(reader.current(), 16) : -1;
+                    if (digit < 0 || reader.current() > 127) {
+                        throw new IllegalArgumentException("Invalid Unicode escape");
+                    }
+                    value = value * 16 + digit;
+                }
+                return (char) value;
+            default: throw new IllegalArgumentException("Invalid JSON escape");
+        }
     }
 }

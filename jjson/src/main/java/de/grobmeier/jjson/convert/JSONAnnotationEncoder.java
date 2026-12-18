@@ -17,6 +17,7 @@ package de.grobmeier.jjson.convert;
 
 import de.grobmeier.jjson.JSONDepthLimitException;
 import de.grobmeier.jjson.JSONException;
+import de.grobmeier.jjson.internal.JsonStrings;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -43,11 +44,9 @@ import java.util.UUID;
  */
 public class JSONAnnotationEncoder {
     private static final int DEFAULT_MAX_DEPTH = 32;
-    private static final String HEX_DIGITS = "0123456789ABCDEF";
 
 	// Key signs
     // TODO: use already defined Openener/Closer Enums from basic decoder
-    private static final String QUOTE = "\"";
 	private static final String PRIMITIVE_BOOLEAN = "boolean";
 	private static final String ARRAY_RIGHT = "]";
 	private static final String ARRAY_LEFT = "[";
@@ -373,48 +372,9 @@ public class JSONAnnotationEncoder {
     private void encodeString(String string, StringBuilder result, JSON annotation) {
         if (string == null) {
             result.append(NULL);
-            return;
+        } else {
+            JsonStrings.appendQuoted(result, string, true);
         }
-
-        result.append(QUOTE);
-        for (int i = 0; i < string.length(); i++) {
-            char value = string.charAt(i);
-            switch (value) {
-                case '"':
-                    result.append("\\\"");
-                    break;
-                case '\\':
-                    result.append("\\\\");
-                    break;
-                case '\b':
-                    result.append("\\b");
-                    break;
-                case '\f':
-                    result.append("\\f");
-                    break;
-                case '\n':
-                    result.append("\\n");
-                    break;
-                case '\r':
-                    result.append("\\r");
-                    break;
-                case '\t':
-                    result.append("\\t");
-                    break;
-                default:
-                    // Keep the historical escape format, including one escape per UTF-16 code unit.
-                    if (value < 0x20 || value > 0x7f) {
-                        result.append("\\u");
-                        result.append(HEX_DIGITS.charAt(value >>> 12));
-                        result.append(HEX_DIGITS.charAt((value >>> 8) & 0xf));
-                        result.append(HEX_DIGITS.charAt((value >>> 4) & 0xf));
-                        result.append(HEX_DIGITS.charAt(value & 0xf));
-                    } else {
-                        result.append(value);
-                    }
-            }
-        }
-        result.append(QUOTE);
     }
 
     private void encodeInteger(Integer integer, StringBuilder result) {

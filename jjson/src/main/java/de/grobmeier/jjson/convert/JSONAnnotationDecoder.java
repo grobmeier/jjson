@@ -26,7 +26,6 @@ import java.util.Set;
 
 import de.grobmeier.jjson.JSONArray;
 import de.grobmeier.jjson.JSONBoolean;
-import de.grobmeier.jjson.JSONDepthLimitException;
 import de.grobmeier.jjson.JSONException;
 import de.grobmeier.jjson.JSONObject;
 import de.grobmeier.jjson.JSONString;
@@ -57,7 +56,7 @@ public class JSONAnnotationDecoder {
         JSONValue value;
         try {
             value = decoder.decode();
-        } catch (JSONDepthLimitException e) {
+        } catch (IllegalArgumentException e) {
             throw new JSONException(e.getMessage(), e);
         }
         JSONObject source = null;
