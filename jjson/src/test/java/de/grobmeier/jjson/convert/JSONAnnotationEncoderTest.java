@@ -24,9 +24,11 @@ import org.junit.Test;
 
 import de.grobmeier.jjson.convert.JSONAnnotationEncoder;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,27 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 
 public class JSONAnnotationEncoderTest {
+    @JSON
+    public static class Dated {
+        @JSON(dateFormat = "yyyy-MM-dd")
+        private final Date created = new Date(946728000000L);
+
+        public Date getCreated() {
+            return created;
+        }
+    }
+
+    @Test
+    public void formatsDatesWithAndWithoutAFieldAnnotation() throws Exception {
+        Dated item = new Dated();
+        JSONAnnotationEncoder encoder = new JSONAnnotationEncoder();
+        String day = new SimpleDateFormat("yyyy-MM-dd").format(item.getCreated());
+        String timestamp = new SimpleDateFormat("dd.MM.yyyy HH:mm:ss").format(item.getCreated());
+        Assert.assertEquals("{\"created\":\"" + day + "\"}", encoder.encode(item));
+        Assert.assertEquals("\"" + timestamp + "\"", encoder.encode(item.getCreated()));
+        Assert.assertEquals("[\"" + timestamp + "\"]", encoder.encode(Collections.singletonList(item.getCreated())));
+    }
+
     @Test
     public void testSimpleClass() throws Exception {
     	String expected = 

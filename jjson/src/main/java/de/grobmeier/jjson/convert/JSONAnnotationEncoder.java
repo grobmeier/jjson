@@ -27,7 +27,6 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -59,11 +58,8 @@ public class JSONAnnotationEncoder {
 	private final String CARRIAGE_RETURN = new String(new char[] { '\\', 'r' });
 	private final String LINE_FEED = new String(new char[] {'\\', '\\', 'n' });
 	
-	/** Default format for dates */
-	private final static SimpleDateFormat DEFAULT_FORMAT = new SimpleDateFormat("dd.MM.yyyy HH:mm:ss");
+    private static final String DEFAULT_DATE_PATTERN = "dd.MM.yyyy HH:mm:ss";
 
-	private Map<String, SimpleDateFormat> formatterPool = new HashMap<String, SimpleDateFormat>();
-	
 	// Special values
     private final static String NULL = "null";
 
@@ -177,21 +173,17 @@ public class JSONAnnotationEncoder {
     	builder.append(ARRAY_RIGHT);
 	}
 
-	private void encodeDate(Date result, StringBuilder builder, JSON annotation) throws JSONException {
-    	String customFormat = annotation.dateFormat();
-    	if(customFormat != null && !"".equals(customFormat)) {
-    		SimpleDateFormat format = formatterPool.get(customFormat);
-    		if(format == null) {
-    			format = new SimpleDateFormat(customFormat);
-    			formatterPool.put(customFormat, format);
-    		}
-    		encodeString(format.format(result), builder, annotation);
-    	} else {
-    		encodeString(DEFAULT_FORMAT.format(result), builder, annotation);
-    	}
-    	
+    private void encodeDate(Date result, StringBuilder builder, JSON annotation) throws JSONException {
+        String pattern = annotation == null || annotation.dateFormat().isEmpty()
+                ? DEFAULT_DATE_PATTERN : annotation.dateFormat();
+        try {
+            // SimpleDateFormat has mutable state. Keep it local to this call.
+            encodeString(new SimpleDateFormat(pattern).format(result), builder, annotation);
+        } catch (IllegalArgumentException e) {
+            throw new JSONException("Invalid date format " + pattern, e);
+        }
     }
-    
+
     private void encodeMap(Map<Object, Object> result, StringBuilder builder, JSON annotation,
             Map<Object, Boolean> stack) throws JSONException {
     	boolean first = true;
