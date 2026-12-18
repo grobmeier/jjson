@@ -17,8 +17,12 @@ package de.grobmeier.jjson.stream;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.math.BigDecimal;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -45,6 +49,14 @@ public abstract class JsonCursor {
 
     protected JsonCursor(byte[] source) {
         this.source = Objects.requireNonNull(source, "source");
+    }
+
+    protected static <T> List<T> copyNullableItems(List<T> values) {
+        return Collections.unmodifiableList(new ArrayList<>(values));
+    }
+
+    protected final boolean isAsciiString() {
+        return textIsAscii;
     }
 
     protected final int firstNameByte() {
@@ -85,6 +97,14 @@ public abstract class JsonCursor {
         return seen | flag;
     }
 
+    protected final long mark(long seen, int bit) {
+        long flag = 1L << bit;
+        if ((seen & flag) != 0) {
+            throw error("Duplicate projected member");
+        }
+        return seen | flag;
+    }
+
     protected final boolean matches(String field) {
         if (textEnd - textStart != field.length()) {
             return false;
@@ -99,6 +119,46 @@ public abstract class JsonCursor {
 
     protected final String readStringOrNull() {
         return takeNull() ? null : readString();
+    }
+
+    protected final String readLimitedString(int limit, String field) {
+        String value = readString();
+        if (value.length() > limit && value.codePointCount(0, value.length()) > limit) {
+            throw error("Maximum string length exceeded for " + field);
+        }
+        return value;
+    }
+
+    protected final boolean readBoolean() {
+        whitespace();
+        if (peek() == 't') {
+            literal("true");
+            return true;
+        }
+        if (peek() == 'f') {
+            literal("false");
+            return false;
+        }
+        throw error("Expected a boolean");
+    }
+
+    protected final BigDecimal readDecimal() {
+        whitespace();
+        int start = position;
+        number();
+        try {
+            return new BigDecimal(new String(source, start, position - start, StandardCharsets.US_ASCII));
+        } catch (NumberFormatException failure) {
+            throw error("Number exceeds the supported decimal range");
+        }
+    }
+
+    protected final long readInteger() {
+        try {
+            return readDecimal().longValueExact();
+        } catch (ArithmeticException failure) {
+            throw error("Expected a signed 64-bit integer");
+        }
     }
 
     protected final boolean scanString() {
