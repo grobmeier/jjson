@@ -18,8 +18,10 @@ package example;
 import de.grobmeier.jjson.stream.JsonReadException;
 import example.generated.CdxReader;
 import example.generated.SettingsReader;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -61,6 +63,59 @@ public class GeneratedReadersTest {
         assertRejected("{\"label\":\"demo\",\"extra\":true}", "Unexpected member");
         assertRejected("{\"label\":\"demo\",\"label\":\"next\"}", "Duplicate projected member");
         assertRejected("{\"label\":null}", "Expected");
+    }
+
+    @Test
+    public void readsScalarValuesAndImmutableLists() {
+        var value = SettingsReader.read(bytes("""
+                {"label":"demo","enabled":true,"count":1.0e2,"price":12.34567890123456789,
+                 "flags":[false,true],"ids":[-9223372036854775808,9223372036854775807],
+                 "rates":[1.25,null],"tags":["ab😀", "new"],"bom-ref":"root"}
+                """));
+        assertEquals(Boolean.TRUE, value.enabled());
+        assertEquals(Long.valueOf(100), value.count());
+        assertEquals(new BigDecimal("12.34567890123456789"), value.price());
+        assertEquals(List.of(Long.MIN_VALUE, Long.MAX_VALUE), value.ids());
+        assertEquals(List.of(false, true), value.flags());
+        assertEquals(new BigDecimal("1.25"), value.rates().get(0));
+        assertNull(value.rates().get(1));
+        assertThrows(UnsupportedOperationException.class, () -> value.rates().clear());
+        assertEquals(List.of("ab😀", "new"), value.tags());
+        assertEquals("root", value.bomRef());
+        var nullable = SettingsReader.read(bytes("""
+                {"label":"ok","enabled":null,"count":null,"price":null,"rates":null,"tags":[]}
+                """));
+        assertNull(nullable.count());
+        assertNull(nullable.enabled());
+        assertNull(nullable.price());
+        assertNull(nullable.rates());
+        assertEquals(List.of(), nullable.tags());
+    }
+
+    @Test
+    public void matchesOriginalKeysAndEscapedSpellings() {
+        var value = SettingsReader.read(bytes("""
+                {"label":"ok","bom\\u002dref":"lib","déjà":"oui","":"empty","a\\"b":"quoted"}
+                """));
+        assertEquals("lib", value.bomRef());
+        assertEquals("oui", value.french());
+        assertEquals("empty", value.emptyKey());
+        assertEquals("quoted", value.quotedKey());
+        assertRejected("{\"label\":\"ok\",\"bomRef\":\"lib\"}", "Unexpected member");
+        assertRejected("{\"label\":\"ok\",\"bom-ref\":\"1\",\"bom\\u002dref\":\"2\"}", "Duplicate");
+        assertRejected("{\"label\":\"ok\",\"déjà\":\"1\",\"d\\u00e9jà\":\"2\"}", "Duplicate");
+    }
+
+    @Test
+    public void rejectsLossyNumbersAndWrongArrayElements() {
+        assertRejected("{\"label\":\"ok\",\"count\":1.1}", "64-bit integer");
+        assertRejected("{\"label\":\"ok\",\"count\":9223372036854775808}", "64-bit integer");
+        assertRejected("{\"label\":\"ok\",\"count\":-9223372036854775809}", "64-bit integer");
+        assertRejected("{\"label\":\"ok\",\"ids\":[1,null]}", "digit");
+        assertRejected("{\"label\":\"ok\",\"flags\":[1]}", "boolean");
+        assertRejected("{\"label\":\"ok\",\"tags\":[\"abcd\"]}", "Maximum string length");
+        assertRejected("{\"label\":\"ok\",\"price\":\"1.0\"}", "digit");
+        assertRejected("{\"label\":\"ok\",\"enabled\":\"true\"}", "boolean");
     }
 
     private static void assertRejected(String input, String message) {

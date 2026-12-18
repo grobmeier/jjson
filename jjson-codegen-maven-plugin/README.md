@@ -43,25 +43,56 @@ changes, the execution removes the obsolete generated source.
 Call `CdxReader.read(bytes)` with a UTF-8 byte array. The plugin runs during the
 build. The generated application uses `jjson-stream` at runtime.
 
+Version 11 supports strings, objects, and arrays of objects. For the extended
+contract below, install the current reactor locally as shown in the example.
+Use its version for both the plugin and the runtime.
+
 ## Contract format
 
-The plugin accepts a subset of JSON Schema 2020-12. Use a Java type name as each
-object's `title` and a Java identifier as each projected field name. Each
-document starts with an object.
+The plugin accepts a subset of JSON Schema 2020-12. The root must be an
+object. Give each object a unique Java type name in `title`. Use `properties`
+and `required` for its members. Use boolean `additionalProperties` to allow or
+reject other fields. Non-recursive local `$defs` references can name objects.
 
-- Define objects with `properties` and `required`.
-- Use strings and arrays of objects. Either type can allow JSON `null`.
-- Limit string length with `maxLength`, which counts Unicode code points.
-- Use boolean `additionalProperties` to allow or reject other fields.
-- Refer to objects with non-recursive local `$defs` references.
+| Contract type | Java component | Rules |
+| --- | --- | --- |
+| `string` | `String` | `maxLength` counts Unicode code points. |
+| `boolean` | `Boolean` | The input must be a JSON boolean. |
+| `integer` | `Long` | The value must be integral and fit in a signed 64-bit integer. |
+| `number` | `BigDecimal` | The reader converts the JSON decimal directly, without rounding through a double. |
+| `object` | Generated record | The object can reference other declared records. |
+| `array` | Immutable `List<T>` | Items can be scalar values or objects. Nested arrays are unsupported. |
 
-The generator rejects unsupported keywords, unresolved references, and
-contracts with more than 31 distinct projected fields. At runtime, a missing
-optional field has a Java `null` value. Generated records expose arrays as
-immutable lists. The reader validates JSON syntax in
-skipped fields and rejects duplicate projected fields. The nesting limit is
-128 containers. Reader failures raise `JsonReadException`. Use
-`getByteOffset()` to retrieve the zero-based UTF-8 byte offset.
+Use `"type": ["integer", "null"]` to allow explicit JSON null. Scalars,
+scalar items and arrays can be nullable. An optional field that is absent
+also returns Java null. A required nullable field must appear in the input.
+For integers, `1.0` and `1e2` are valid. Fractional values and overflow raise
+`JsonReadException`. The Java `BigDecimal` range applies to decimal numbers.
+
+Use a Java identifier as the JSON property name or specify the JJSON
+extension `x-java-name`. The extension changes only the record component
+name. Use the original JSON key in `required`.
+
+```json
+{
+  "title": "Component",
+  "type": "object",
+  "required": ["bom-ref"],
+  "properties": {
+    "bom-ref": {"type": "string", "x-java-name": "bomRef"},
+    "dependsOn": {"type": "array", "items": {"type": "string"}}
+  }
+}
+```
+
+The generated record exposes `bomRef()` and `dependsOn()`. The generator
+rejects invalid or duplicate Java names within an object, unsupported
+keywords, and unresolved references. Each object can declare up to 254
+components. Each object tracks its own required and duplicate members.
+
+The reader checks syntax in skipped fields and rejects duplicate projected
+members. The nesting limit is 128 containers. Reader failures raise
+`JsonReadException`. Use `getByteOffset()` for the zero-based UTF-8 byte offset.
 
 ## Example
 
@@ -78,5 +109,6 @@ bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
 
 ## Benchmark
 
-See the [CycloneDX benchmark](../README.md#cyclonedx-benchmark) for the measured
-completeness workload and the Maven benchmark location.
+See the [reader benchmarks](../jjson-benchmarks/README.md) for parsing
+measurements and the [SBOM Verifier study](https://grobmeier.solutions/jjson/benchmarks/)
+for the complete application workload.

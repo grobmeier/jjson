@@ -6,6 +6,17 @@
   "additionalProperties": false,
   "properties": {
     "label": {"type": "string", "maxLength": 4},
-    "notes": {"type": ["string", "null"]}
+    "notes": {"type": ["string", "null"]},
+    "enabled": {"type": ["boolean", "null"]},
+    "count": {"type": ["integer", "null"]},
+    "price": {"type": ["number", "null"]},
+    "flags": {"type": "array", "items": {"type": "boolean"}},
+    "ids": {"type": "array", "items": {"type": "integer"}},
+    "rates": {"type": ["array", "null"], "items": {"type": ["number", "null"]}},
+    "tags": {"type": "array", "items": {"type": "string", "maxLength": 3}},
+    "bom-ref": {"type": "string", "x-java-name": "bomRef"},
+    "déjà": {"type": "string", "x-java-name": "french"},
+    "": {"type": "string", "x-java-name": "emptyKey"},
+    "a\"b": {"type": "string", "x-java-name": "quotedKey"}
   }
 }
