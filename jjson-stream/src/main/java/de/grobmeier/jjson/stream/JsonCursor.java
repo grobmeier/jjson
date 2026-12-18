@@ -148,6 +148,19 @@ public abstract class JsonCursor {
         return value;
     }
 
+    protected final int valueOffset() {
+        whitespace();
+        return position;
+    }
+
+    protected final JsonReadException enumMismatch(int offset) {
+        return failure(Code.ENUM, "Value is outside the allowed set", offset);
+    }
+
+    protected final JsonReadException constMismatch(int offset) {
+        return failure(Code.CONST, "Value differs from the required constant", offset);
+    }
+
     protected final JsonReadException tooFewItems() {
         return failure(Code.MIN_ITEMS, "Minimum array length not met", position - 1);
     }

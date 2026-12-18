@@ -26,7 +26,7 @@ public final class JsonReadException extends IllegalArgumentException {
     public enum Code {
         SYNTAX, TYPE, DEPTH, REQUIRED, ADDITIONAL_PROPERTY, DUPLICATE,
         MIN_LENGTH, MAX_LENGTH, MIN_ITEMS, MAX_ITEMS, MINIMUM, MAXIMUM,
-        EXCLUSIVE_MINIMUM, EXCLUSIVE_MAXIMUM, INTEGER_RANGE, DECIMAL_RANGE
+        EXCLUSIVE_MINIMUM, EXCLUSIVE_MAXIMUM, INTEGER_RANGE, DECIMAL_RANGE, ENUM, CONST
     }
 
     private final int byteOffset;
