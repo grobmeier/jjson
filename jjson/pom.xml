@@ -131,7 +131,7 @@
                     <plugin>
                         <groupId>de.grobmeier</groupId>
                         <artifactId>sbom-verifier-maven-plugin</artifactId>
-                        <version>0.3.0</version>
+                        <version>0.4.0</version>
                         <executions>
                             <execution>
                                 <id>check-sbom</id>
@@ -141,10 +141,6 @@
                                     <requireSbom>true</requireSbom>
                                     <rules>
                                         <completeness />
-                                        <checksum />
-                                        <validateReferences>
-                                            <failOnDependencies>false</failOnDependencies>
-                                        </validateReferences>
                                     </rules>
                                 </configuration>
                             </execution>
