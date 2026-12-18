@@ -143,8 +143,28 @@ public class SchemaCompilerTest {
                   "items":{"type":"array","items":{"type":"array","items":{"type":"integer"}}}}}
                 """, "arrays of arrays");
         rejected("""
-                {"title":"Example","type":"object","properties":{"price":{"type":"number","minimum":0}}}
+                {"title":"Example","type":"object","properties":{"price":{"type":"number","multipleOf":2}}}
                 """, "unsupported keyword");
+    }
+
+    @Test
+    public void rejectsInvalidBoundsAtGenerationTime() throws Exception {
+        String template = """
+                {"title":"Doc","type":"object","properties":{"field":{%s}}}
+                """;
+        for (String definition : new String[] {
+                "\"type\":\"string\",\"minLength\":-1",
+                "\"type\":\"string\",\"minLength\":3,\"maxLength\":2",
+                "\"type\":\"array\",\"items\":{\"type\":\"boolean\"},\"maxItems\":1.5",
+                "\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2,\"maxItems\":1",
+                "\"type\":\"number\",\"minimum\":\"0\"",
+                "\"type\":\"number\",\"minimum\":1,\"exclusiveMaximum\":1",
+                "\"type\":\"integer\",\"exclusiveMinimum\":1,\"exclusiveMaximum\":2",
+                "\"type\":\"integer\",\"minimum\":9223372036854775808",
+                "\"type\":\"boolean\",\"maximum\":1",
+                "\"type\":\"number\",\"minLength\":1"}) {
+            rejected(template.formatted(definition), "$.field");
+        }
     }
 
     private void rejected(String json, String expected) throws Exception {

@@ -38,9 +38,11 @@ final class SchemaCompiler {
 
     enum Kind { OBJECT, ARRAY, STRING, BOOLEAN, INTEGER, NUMBER }
 
-    record Value(Kind kind, String javaType, boolean nullable, Integer maxLength, Value item) {
+    record Size(int min, int max) {}
+
+    record Value(Kind kind, String javaType, boolean nullable, Size size, NumericRange range, Value item) {
         static Value simple(Kind kind, String type, boolean nullable) {
-            return new Value(kind, type, nullable, null, null);
+            return new Value(kind, type, nullable, null, null, null);
         }
     }
 
@@ -127,25 +129,27 @@ final class SchemaCompiler {
             type = "null".equals(list.get(0)) ? list.get(1) : list.get(0);
         }
         if ("string".equals(type)) {
-            validateKeywords(schema, location, "type", "maxLength");
-            return new Value(Kind.STRING, "String", nullable, stringLimit(schema, location), null);
+            validateKeywords(schema, location, "type", "minLength", "maxLength");
+            return new Value(Kind.STRING, "String", nullable, size(schema, location, "Length"), null, null);
         }
-        if ("boolean".equals(type) || "integer".equals(type) || "number".equals(type)) {
+        if ("boolean".equals(type)) {
             validateKeywords(schema, location, "type");
-            return switch ((String) type) {
-                case "boolean" -> Value.simple(Kind.BOOLEAN, "java.lang.Boolean", nullable);
-                case "integer" -> Value.simple(Kind.INTEGER, "java.lang.Long", nullable);
-                default -> Value.simple(Kind.NUMBER, "java.math.BigDecimal", nullable);
-            };
+            return Value.simple(Kind.BOOLEAN, "java.lang.Boolean", nullable);
+        }
+        if ("integer".equals(type) || "number".equals(type)) {
+            validateKeywords(schema, location, "type", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum");
+            boolean integer = "integer".equals(type);
+            return new Value(integer ? Kind.INTEGER : Kind.NUMBER, integer ? "java.lang.Long" : "java.math.BigDecimal",
+                    nullable, null, NumericRange.compile(schema, location, integer), null);
         }
         if ("array".equals(type)) {
-            validateKeywords(schema, location, "type", "items");
+            validateKeywords(schema, location, "type", "items", "minItems", "maxItems");
             String itemLocation = location + ".items";
             Value item = compileValue(object(schema.get("items"), itemLocation), itemLocation);
             if (item.kind() == Kind.ARRAY) {
                 throw new IllegalArgumentException(location + " does not support arrays of arrays");
             }
-            return new Value(Kind.ARRAY, "List<" + item.javaType() + ">", nullable, null, item);
+            return new Value(Kind.ARRAY, "List<" + item.javaType() + ">", nullable, size(schema, location, "Items"), null, item);
         }
         if ("object".equals(type) && !nullable) {
             return compileObject(schema, location);
@@ -203,12 +207,21 @@ final class SchemaCompiler {
         throw new IllegalArgumentException(location + ".required must list distinct declared properties");
     }
 
-    private static Integer stringLimit(Map<String, Object> schema, String location) {
-        if (!schema.containsKey("maxLength")) {
-            return null;
+    private static Size size(Map<String, Object> schema, String location, String suffix) {
+        int min = count(schema, location, "min" + suffix, 0);
+        int max = count(schema, location, "max" + suffix, Integer.MAX_VALUE);
+        if (min > max) {
+            throw new IllegalArgumentException(location + ".min" + suffix + " exceeds max" + suffix);
         }
-        if (!(schema.get("maxLength") instanceof BigInteger bound) || bound.signum() < 0 || bound.bitLength() > 31) {
-            throw new IllegalArgumentException(location + ".maxLength must be a non-negative Java integer");
+        return min == 0 && max == Integer.MAX_VALUE ? null : new Size(min, max);
+    }
+
+    private static int count(Map<String, Object> schema, String location, String key, int fallback) {
+        if (!schema.containsKey(key)) {
+            return fallback;
+        }
+        if (!(schema.get(key) instanceof BigInteger bound) || bound.signum() < 0 || bound.bitLength() > 31) {
+            throw new IllegalArgumentException(location + "." + key + " must be a non-negative Java integer");
         }
         return bound.intValue();
     }
