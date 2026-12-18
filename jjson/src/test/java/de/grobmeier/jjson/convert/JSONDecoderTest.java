@@ -177,6 +177,24 @@ public class JSONDecoderTest {
     }
     
     @Test
+    public void preservesNumericTextAndReadsWhitespace() {
+        String numbers = "[12.34567890123456789,1.2300,1e-10,9E+2,-0,9223372036854775808123]";
+        Assert.assertEquals(numbers, new JSONDecoder(numbers).decode().toJSON());
+        JSONDecoder decoder = new JSONDecoder(" {\n \"price\" :  0.000000000000123456789 \n } ");
+        Assert.assertEquals("{\"price\":0.000000000000123456789}", decoder.decode().toJSON());
+        Assert.assertEquals("[0.5,-0.5,2,true,null]", new JSONDecoder("[.5, -.5, +2, TRUE, NULL,]").decode().toJSON());
+    }
+
+    @Test
+    public void reportsInvalidValuesAndTrailingData() {
+        for (String input : new String[] {"1e", "1.2.3", "12kg", "true false", "truth", "01", "+-2"}) {
+            IllegalArgumentException error = Assert.assertThrows(IllegalArgumentException.class,
+                    () -> new JSONDecoder(input).decode());
+            Assert.assertTrue(error.getMessage().contains("character"));
+        }
+    }
+
+    @Test
     public final void testDecodeArrayWithNumber() {
         JSONDecoder decoder = 
             new JSONDecoder("[\"key1\",\"key2\",12345]");

@@ -15,10 +15,6 @@
  */
 package de.grobmeier.jjson.convert;
 
-import java.text.NumberFormat;
-import java.text.ParseException;
-import java.util.Locale;
-
 import de.grobmeier.jjson.JSONArray;
 import de.grobmeier.jjson.JSONBoolean;
 import de.grobmeier.jjson.JSONDepthLimitException;
@@ -28,19 +24,13 @@ import de.grobmeier.jjson.JSONObject;
 import de.grobmeier.jjson.JSONString;
 import de.grobmeier.jjson.JSONValue;
 
-/**
- * 
- */
+/** Reads JSON values with the legacy scalar and trailing comma extensions. */
 public class JSONDecoder {
     static final int DEFAULT_MAX_DEPTH = 128;
 
-    // Use English locale, cause the json spec allows only . as seperator
-    private static NumberFormat numberFormat = 
-        NumberFormat.getInstance(Locale.ENGLISH);
-    
-    private final JSONReader reader;
+    private final String source;
     private final int maxDepth;
-    private int containerDepth;
+    private int position;
 
     /**
      * Creates a decoder with a maximum nesting depth of 128.
@@ -59,7 +49,7 @@ public class JSONDecoder {
      */
     public JSONDecoder(final String json, final int maxDepth) {
         this.maxDepth = validateMaxDepth(maxDepth);
-        reader = new JSONReader(json);
+        source = java.util.Objects.requireNonNull(json, "json");
     }
 
     static int validateMaxDepth(int maxDepth) {
@@ -68,396 +58,134 @@ public class JSONDecoder {
         }
         return maxDepth;
     }
-    
-    private final static char CONTROL = '\\';
-    
-    /**
-     * Special chars which open a type
-     */
-    enum Opener {
-        OBJECT('{'), 
-        ARRAY('['), 
-        STRING('"'), 
-        PLUS('+'),
-        MINUS('-'),
-        DOT('.'),
-        NULL('n'),
-        NULL_UPPER('N'),
-        TRUE('t'),
-        TRUE_UPPER('T'),
-        FALSE('f'),
-        FALSE_UPPER('F');
-        
-        private char sign = ' ';
-        
-        private Opener(char s) {
-            this.sign = s;
-        }
-    }
-    
-    /**
-     * Special chars which close a type
-     */
-    enum Closer {
-        jsonobject('}'), jsonarray(']'), jsonstring('"');
-        
-        private char sign = ' ';
-        
-        private Closer(char s) {
-            this.sign = s;
-        }
-    }
 
     /**
-     * JSONReader is a helper class to navigate 
-     * through the input json string. 
-     */
-    private class JSONReader {
-        /* chararray of the original jsonstring */
-        private char[] json = null;
-        /* pointer to the chararray */
-        private int index = 0;
-        /**
-         * Constructor. Needs the orignal JSON-String
-         * to navigate onto it.
-         * @param _json the original JSON-String
-         */
-        public JSONReader(final String _json) {
-            json = _json.trim().toCharArray();
-        }
-        
-        /**
-         * Reads one character and then points to the next sign.
-         * @return the read character
-         */
-        public char read() {
-            char result = ' ';
-            if(json.length != 0) {
-                result = json[index];
-            }
-             
-            if(index + 1 < json.length) {
-                index++;
-            } else {
-                index = 0;
-            }
-            return result;
-        }
-        
-        /**
-         * Moves the the cursor back one sign 
-         * or does nothing, if it is the first sign.
-         * @return the current char after the operation
-         */
-        public char back() {
-            if(index - 1 >= 0) {
-                index--;
-            } else {
-                index = 0;
-            }
-            return current();
-        }
-        
-        /**
-         * Reads the current char without moving the cursor
-         * @return the current char
-         */
-        public char current() {
-            return json[index];
-        }
-        
-        /**
-         * Brings the pointer to the next position in the
-         * array. 
-         * @return false, if the pointer is allready at the last char and
-         * cannot be moved. True, if the the operation is successfull.
-         */
-        public boolean next() {
-            if(index + 1 >= json.length) {
-                return false;
-            } else {
-                index++;
-                return true;
-            }
-        }
-        /**
-         * Reads the sign before the current postion without
-         * moving the pointer. Returns a blank char if the 
-         * cursor is on the first position
-         * @return the sign before the pointers position
-         */
-        public char readBefore() {
-            if(index - 1 >= 0 && index < json.length) {
-                return json[index-1];
-            } 
-            return ' '; 
-        }
-    }
-
-    /**
-     * @param c
-     * @return
-     */
-    private boolean isOpener(char c) {
-        if(reader.readBefore() == CONTROL) {
-            return false;
-        }
-        Opener[] opener = Opener.values();
-        for (Opener item : opener) {
-            if(item.sign == c) {
-                return true;
-            }
-        }
-        return false;
-    }
-    
-    /**
-     * @param c
-     * @return
-     */
-    private boolean isCloser(char c) {
-        if(reader.readBefore() == CONTROL) {
-            return false;
-        }
-        Closer[] closer = Closer.values();
-        for (Closer item : closer) {
-            if(item.sign == c) {
-                return true;
-            }
-        }
-        return false;
-    }
-    
-    /**
-     * Decodes the current JSON value.
+     * Reads one complete JSON document.
      * @return the decoded value
      * @throws JSONDepthLimitException if an object or array exceeds the nesting limit
+     * @throws IllegalArgumentException if the input cannot be decoded
      */
     public JSONValue decode() {
-        char current = reader.current();
-        
-        if (current == Opener.OBJECT.sign || current == Opener.ARRAY.sign) {
-            if (containerDepth >= maxDepth) {
+        position = 0;
+        JSONValue result = readValue(0);
+        whitespace();
+        if (position != source.length()) {
+            throw error("Unexpected data after JSON value");
+        }
+        return result;
+    }
+
+    private JSONValue readValue(int depth) {
+        whitespace();
+        int ch = peek();
+        if (ch == '{' || ch == '[') {
+            if (depth >= maxDepth) {
                 throw new JSONDepthLimitException(maxDepth);
             }
-            containerDepth++;
-            try {
-                return current == Opener.OBJECT.sign ? decodeObject() : decodeArray();
-            } finally {
-                containerDepth--;
-            }
-        } else if(current == Opener.STRING.sign) {
-            return decodeString();
-        } else if(
-            Character.isDigit(current) || 
-            current == Opener.MINUS.sign ||
-            current == Opener.PLUS.sign || 
-            current == Opener.DOT.sign) {
-            return decodeNumber();
-        } else if(
-            current == Opener.NULL.sign ||
-            current == Opener.NULL_UPPER.sign) {
-            return decodeNull();
-        } else if(
-            current == Opener.FALSE.sign ||
-            current == Opener.FALSE_UPPER.sign) {
-            return decodeFalse();
-        }  else if(
-            current == Opener.TRUE.sign ||
-            current == Opener.TRUE_UPPER.sign) {
-            return decodeTrue();
+            position++;
+            return ch == '{' ? readObject(depth + 1) : readArray(depth + 1);
         }
-        return null;
+        switch (ch) {
+            case '"': return new JSONString(readString());
+            case 't': case 'T': literal("true"); return new JSONBoolean(true);
+            case 'f': case 'F': literal("false"); return new JSONBoolean(false);
+            case 'n': case 'N': literal("null"); return new JSONNull();
+            default: return readNumber();
+        }
     }
-    
-    /**
-     * @return
-     */
-    private JSONBoolean decodeTrue() {
-        StringBuffer sb = new StringBuffer();
-        sb.append(reader.current());
-        int i = 1;
-        while(i < 4) {
-            reader.next();
-            char temp = reader.current();
-            sb.append(temp);
-            i++;
-        }
 
-        // sanity check
-        if(!"TRUE".equalsIgnoreCase(sb.toString())) {
-            System.err.print("JSON expected true value, was: " + sb.toString());
-        }
-        return new JSONBoolean(true);
-    }
-    
-    /**
-     * @return
-     */
-    private JSONBoolean decodeFalse() {
-        StringBuffer sb = new StringBuffer();
-        sb.append(reader.current());
-        int i = 1;
-        while(i < 5) {
-            reader.next();
-            char temp = reader.current();
-            sb.append(temp);
-            i++;
-        }
-
-        // sanity check
-        if(!"FALSE".equalsIgnoreCase(sb.toString())) {
-            System.err.print("JSON expected true value, was: " + sb.toString());
-        }
-        return new JSONBoolean(false);
-    }
-    
-    /**
-     * @return
-     */
-    private JSONNull decodeNull() {
-        StringBuffer sb = new StringBuffer();
-        sb.append(reader.current());
-        int i = 1;
-        while(i < 4) {
-            reader.next();
-            char temp = reader.current();
-            sb.append(temp);
-            i++;
-        }
-
-        // sanity check
-        if(!"NULL".equalsIgnoreCase(sb.toString())) {
-            System.err.print("JSON expected null value, was: " + sb.toString());
-        }
-        return new JSONNull();
-    }
-    
-    /**
-     * @return
-     */
-    private JSONNumber decodeNumber() {
-        StringBuffer sb = new StringBuffer();
-        if(reader.current() != Opener.PLUS.sign) {
-            sb.append(reader.current());
-        }
-        
-        while(reader.next()) {
-            char temp = reader.current();
-            // Strings cannot have a opener inside
-            if(isCloser(temp) || temp == ',') {
-                break;
-            } else {
-                sb.append(temp);
-            }
-        }
-
-        // Numbers have no closers, we have to point to the
-        // last digit to work correctly for any surrounding objects/arrays
-        reader.back();
-        
-        Number number = null;
-        try {
-            number = numberFormat.parse(sb.toString());
-        } catch (ParseException e) {
-            // TODO Integrate logging?
-            e.printStackTrace();
-        }
-        // parsing to make sure the string is a number
-        return new JSONNumber(number.toString());
-    }
-    
-    /**
-     * @return
-     */
-    private JSONObject decodeObject() {
+    private JSONObject readObject(int depth) {
         JSONObject result = new JSONObject();
-        
-        boolean hasNext = true;
-        while(hasNext) {
-            // key must be a string
-            reader.next();
-            
-            if(reader.current() == Closer.jsonobject.sign) {
-                hasNext = false;
-                return result;
+        whitespace();
+        while (!take('}')) {
+            String key = readString();
+            whitespace();
+            expect(':');
+            result.put(key, readValue(depth));
+            whitespace();
+            if (take('}')) {
+                break;
             }
-            
-            JSONString key = decodeString();
-            
-            while(reader.next()) {
-                char temp = reader.current();
-                if(temp == ':') {
-                    reader.next();
-                    break;
-                }
-            }
-            
-            JSONValue value = decode();
-            result.put(key.toString(), value);
-            reader.next();
-            if(reader.current() == Closer.jsonobject.sign) {
-                hasNext = false;
-            } 
+            expect(',');
+            whitespace();
         }
         return result;
     }
-    
-    /**
-     * @return
-     */
-    private JSONArray decodeArray() {
+
+    private JSONArray readArray(int depth) {
         JSONArray result = new JSONArray();
-        
-        boolean hasNext = true;
-        while(hasNext) {
-            // key must be a string
-            reader.next();
-            if(reader.current() == Closer.jsonarray.sign) {
-                hasNext = false;
-                return result;
+        whitespace();
+        while (!take(']')) {
+            result.add(readValue(depth));
+            whitespace();
+            if (take(']')) {
+                break;
             }
-            JSONValue value = decode();
-            result.add(value);
-            
-            if(reader.current() == Closer.jsonarray.sign) {
-                hasNext = false;
-            }
-            reader.next();
-            if(reader.current() == Closer.jsonarray.sign) {
-                hasNext = false;
-            }
+            expect(',');
+            whitespace();
         }
         return result;
     }
-    
-    private JSONString decodeString() {
-        while (reader.current() == ' ' && reader.next()) {
-            // Skip spaces before object keys.
+
+    private JSONNumber readNumber() {
+        // Preserve the original precision, scale and exponent. Keep legacy +1 and .5 input.
+        boolean positive = take('+');
+        int start = position;
+        boolean negative = !positive && take('-');
+        boolean leadingPoint = peek() == '.';
+        if (!leadingPoint && !take('0')) {
+            digits();
         }
-        if (reader.current() != '"') {
-            throw new IllegalArgumentException("Expected a JSON string");
+        if (take('.')) {
+            digits();
         }
+        if (take('e') || take('E')) {
+            if (!take('+')) {
+                take('-');
+            }
+            digits();
+        }
+        String text = source.substring(start, position);
+        if (leadingPoint) {
+            text = negative ? "-0" + text.substring(1) : "0" + text;
+        }
+        return new JSONNumber(text);
+    }
+
+    private void digits() {
+        int start = position;
+        while (peek() >= '0' && peek() <= '9') {
+            position++;
+        }
+        if (start == position) {
+            throw error("Expected a digit");
+        }
+    }
+
+    private String readString() {
+        expect('"');
         StringBuilder result = new StringBuilder();
-        while (reader.next()) {
-            char ch = reader.current();
+        while (position < source.length()) {
+            char ch = source.charAt(position++);
             if (ch == '"') {
-                return new JSONString(result.toString());
+                return result.toString();
             }
-            if (ch == '\\') {
-                ch = decodeEscape();
+            if (ch < 0x20) {
+                throw error("Unescaped control character");
             }
-            result.append(ch);
+            result.append(ch == '\\' ? decodeEscape() : ch);
         }
-        throw new IllegalArgumentException("Unterminated JSON string");
+        throw error("Unterminated JSON string");
     }
 
     private char decodeEscape() {
-        if (!reader.next()) {
-            throw new IllegalArgumentException("Incomplete JSON escape");
+        if (peek() == -1) {
+            throw error("Incomplete JSON escape");
         }
-        switch (reader.current()) {
-            case '"': case '\\': case '/': return reader.current();
+        switch (source.charAt(position++)) {
+            case '"': return '"';
+            case '\\': return '\\';
+            case '/': return '/';
             case 'b': return '\b';
             case 'f': return '\f';
             case 'n': return '\n';
@@ -466,14 +194,53 @@ public class JSONDecoder {
             case 'u':
                 int value = 0;
                 for (int i = 0; i < 4; i++) {
-                    int digit = reader.next() ? Character.digit(reader.current(), 16) : -1;
-                    if (digit < 0 || reader.current() > 127) {
-                        throw new IllegalArgumentException("Invalid Unicode escape");
+                    int digit = peek() > 127 ? -1 : Character.digit(peek(), 16);
+                    if (digit < 0) {
+                        throw error("Invalid Unicode escape");
                     }
+                    position++;
                     value = value * 16 + digit;
                 }
                 return (char) value;
-            default: throw new IllegalArgumentException("Invalid JSON escape");
+            default: throw error("Invalid JSON escape");
         }
+    }
+
+    private void literal(String word) {
+        if (!source.regionMatches(true, position, word, 0, word.length())) {
+            throw error("Expected " + word);
+        }
+        position += word.length();
+    }
+
+    private void whitespace() {
+        while (true) {
+            switch (peek()) {
+                case ' ': case '\t': case '\r': case '\n': position++; break;
+                default: return;
+            }
+        }
+    }
+
+    private int peek() {
+        return position < source.length() ? source.charAt(position) : -1;
+    }
+
+    private boolean take(char ch) {
+        if (peek() != ch) {
+            return false;
+        }
+        position++;
+        return true;
+    }
+
+    private void expect(char ch) {
+        if (!take(ch)) {
+            throw error("Expected " + ch);
+        }
+    }
+
+    private IllegalArgumentException error(String message) {
+        return new IllegalArgumentException(message + " at character " + position);
     }
 }
