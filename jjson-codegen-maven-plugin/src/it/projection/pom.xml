@@ -50,6 +50,33 @@
                             <readerClass>SettingsReader</readerClass>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>patch-reader</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/patch.json</schema>
+                            <packageName>example.generated</packageName>
+                            <readerClass>PatchReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>contacts-reader</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/contacts.json</schema>
+                            <packageName>example.generated</packageName>
+                            <readerClass>ContactsReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>scores-reader</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/scores.json</schema>
+                            <packageName>example.generated</packageName>
+                            <readerClass>ScoresReader</readerClass>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>

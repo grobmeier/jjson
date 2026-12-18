@@ -67,6 +67,22 @@ public class GeneratedReadersTest {
     }
 
     @Test
+    public void existingContractsKeepTheirNullableAccessors() {
+        var absent = SettingsReader.read(bytes("{\"label\":\"ok\"}"));
+        var explicit = SettingsReader.read(bytes("""
+                {"label":"ok","enabled":null,"notes":null,"rates":null}
+                """));
+        String notes = absent.notes();
+        Boolean enabled = absent.enabled();
+        List<BigDecimal> rates = absent.rates();
+        assertNull(notes);
+        assertNull(enabled);
+        assertNull(rates);
+        assertEquals(absent, explicit);
+        assertRejected("{\"label\":\"ok\",\"enabled\":null,\"enabled\":true}", "Duplicate");
+    }
+
+    @Test
     public void readsScalarValuesAndImmutableLists() {
         var value = SettingsReader.read(bytes("""
                 {"label":"demo","enabled":true,"count":1.0e2,"price":12.34567890123456789,

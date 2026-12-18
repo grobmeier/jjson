@@ -1,0 +1,22 @@
+{
+  "type": ["array", "null"],
+  "maxItems": 3,
+  "items": {
+    "title": "Contact",
+    "type": ["object", "null"],
+    "required": ["address"],
+    "properties": {
+      "address": {"$ref": "#/$defs/Address", "x-java-presence": true},
+      "previous": {"$ref": "#/$defs/Address"},
+      "alternates": {"type": "array", "items": {"$ref": "#/$defs/Address"}}
+    }
+  },
+  "$defs": {
+    "Address": {
+      "title": "Address",
+      "type": ["null", "object"],
+      "required": ["city"],
+      "properties": {"city": {"type": "string"}}
+    }
+  }
+}
