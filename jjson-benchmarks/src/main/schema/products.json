@@ -1,0 +1,25 @@
+{
+  "title": "Catalogue",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["products"],
+  "properties": {
+    "products": {
+      "type": "array",
+      "items": {
+        "title": "Product",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "price", "currency", "status", "tags"],
+        "properties": {
+          "id": {"type": "integer"},
+          "name": {"type": "string"},
+          "price": {"type": "number"},
+          "currency": {"type": "string"},
+          "status": {"type": "string"},
+          "tags": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

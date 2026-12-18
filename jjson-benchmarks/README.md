@@ -1,8 +1,9 @@
 # JJSON reader benchmarks
 
 This optional module compares generated readers with handwritten Jackson Core
-streaming readers. It builds against the current reactor. The default Maven
-build and release exclude this module.
+streaming readers. A separate benchmark measures the cost of validation with
+two generated readers. The module builds against the current reactor.
+The default Maven build and release exclude it.
 
 ## Run locally
 
@@ -30,7 +31,33 @@ The check compares the generated and handwritten records for every input.
 It verifies SHA-256 digests and the expected graph totals. Each JMH fork
 performs the same checks before timing. A mismatch stops the run.
 
-## Interpret results
+## Product validation
+
+Run this comparison without downloading the CycloneDX fixtures.
+
+```bash
+bash jjson-benchmarks/run.sh 'benchmark.Validation.*'
+```
+
+One operation reads a preloaded 99,800-byte catalogue with 1,000 products.
+Both generated readers check types, required fields and unexpected keys.
+Compare `typed` with `validated` to measure the additional checks on valid
+data. The [typed contract](src/main/schema/products.json) and the
+[validation contract](src/main/schema/validated-products.json) produce the
+same fields. The validation reader checks numeric bounds, string lengths,
+list sizes, the currency constant and the set of permitted status values.
+
+The two failure cases replace one price of 9.99 with 0.00. `invalidFirst`
+fails in the first product. `invalidLast` fails in the last product. Each
+measurement includes parsing up to the failure, constructing the exception
+and finding its location. Neither case measures exception handling alone.
+
+Before timing, each fork compares all six fields of every product and checks
+the error code, pointer and UTF-8 byte offset for both failures. It also
+checks rejection of an invalid currency and status outside the timed methods.
+The `--check` command runs these checks and the CycloneDX comparisons.
+
+## CycloneDX results
 
 - `jjson` and `jackson` read the document format, specification version,
   project identity and top-level component identities.
