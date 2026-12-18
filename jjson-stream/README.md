@@ -5,11 +5,28 @@
 only `java.base`. Configure the codegen plugin at build time and add
 `de.grobmeier.json:jjson-stream` as an application dependency.
 
-Call the generated reader's `read(byte[])` method with UTF-8 JSON. It returns
-typed Java records for the fields declared in the contract. The reader keeps
-the input byte array for the duration of the read and checks JSON syntax in
-skipped fields. The nesting limit is 128 containers, with a root object at
-depth one.
+Call the generated reader's `read(byte[])` method with UTF-8 JSON. An object
+root returns a typed record. An array root returns an immutable `List<T>`.
+A permitted null root returns Java null. The reader keeps the input byte
+array for the duration of the read and checks JSON syntax in skipped fields.
+The nesting limit is 128 containers. A root object or array counts as one.
+
+## Property presence
+
+The [property flag](../jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
+`"x-java-presence": true` changes the selected accessor from `T` to
+`de.grobmeier.jjson.stream.JsonField<T>`. The accessor always returns a
+wrapper, even when the property is missing.
+
+| JSON input | `isPresent()` | `isNull()` | `value()` |
+| --- | --- | --- | --- |
+| `{}` | `false` | `false` | `null` |
+| `{"name": null}` | `true` | `true` | `null` |
+| `{"name": "Ada"}` | `true` | `false` | `"Ada"` |
+
+This example assumes an optional nullable string named `name`. Generated
+records also preserve immutable lists inside a `JsonField`. Without the
+flag, missing properties and allowed nulls both return Java null.
 
 ## Reader errors
 

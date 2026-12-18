@@ -49,8 +49,8 @@ Use its version for both the plugin and the runtime.
 
 ## Contract format
 
-The plugin accepts a subset of JSON Schema 2020-12. The root must be an
-object. Give each object a unique Java type name in `title`. Use `properties`
+The plugin accepts a subset of JSON Schema 2020-12. The root can be an
+object or an array. Give each object a unique Java type name in `title`. Use `properties`
 and `required` for its members. Use boolean `additionalProperties` to allow or
 reject other fields. Non-recursive local `$defs` references can name objects.
 
@@ -63,11 +63,69 @@ reject other fields. Non-recursive local `$defs` references can name objects.
 | `object` | Generated record | The object can reference other declared records. |
 | `array` | Immutable `List<T>` | Items can be scalar values or objects. Nested arrays are unsupported. |
 
-Use `"type": ["integer", "null"]` to allow explicit JSON null. Scalars,
-scalar items and arrays can be nullable. An optional field that is absent
-also returns Java null. A required nullable field must appear in the input.
+To allow explicit JSON null, pair a type with `"null"` in either order.
+This works for scalars, objects, arrays and their items. For a local
+`$ref`, declare nullability on the object in `$defs`. The reader checks the
+required members of an object only when it reads a non-null object.
+A required nullable property must still appear in its parent object.
+
 For integers, `1.0` and `1e2` are valid. Fractional values and overflow raise
 `JsonReadException`. The Java `BigDecimal` range applies to decimal numbers.
+
+## Root arrays
+
+With this [scores contract](src/it/projection/src/main/schema/scores.json),
+a reader named `ScoresReader` returns an immutable `List<Long>`.
+
+```json
+{
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 3,
+  "items": {"type": "integer", "minimum": 0, "enum": [0, 5, 10]}
+}
+```
+
+For input `[5, 2]`, the error code is `ENUM` and the JSON Pointer is `/1`.
+The [contacts contract](src/it/projection/src/main/schema/contacts.json)
+shows how to allow both a null array and null object items. An empty array
+returns an empty list when the bounds allow it. For a nullable root object
+or array, JSON null returns Java null. The reader rejects trailing input
+after any root value.
+
+## Missing properties and explicit nulls
+
+By default, an absent optional property and an allowed JSON null both
+produce Java null. Set `"x-java-presence": true` on a property to generate a
+`JsonField<T>` accessor for that property. The flag must be a boolean.
+It is valid only on object properties, including properties with a `$ref`.
+Omit the flag or set it to `false` to keep the ordinary accessor.
+
+This example uses the [patch contract](src/it/projection/src/main/schema/patch.json).
+The property name in JSON is `display-name`. The Java accessor is `displayName()`.
+
+```json
+{
+  "type": ["string", "null"],
+  "minLength": 1,
+  "x-java-name": "displayName",
+  "x-java-presence": true
+}
+```
+
+For a non-null patch, the application can leave the name unchanged, clear
+it or replace it.
+
+```java
+JsonField<String> name = patch.displayName();
+if (name.isPresent()) {
+    profile.setDisplayName(name.value()); // Explicit null clears the name.
+}
+```
+
+See the [three field states](../jjson-stream/README.md#property-presence).
+The flag does not change validation. For example, the reader still rejects a
+missing required property and a duplicate property after an explicit null.
 
 ## Bounds
 
@@ -163,8 +221,9 @@ members. The nesting limit is 128 containers. Reader failures raise
 ## Example
 
 The [consumer build](src/it/projection/pom.xml) generates readers for a
-CycloneDX identity projection and a settings contract. From the repository
-root, install the two modules and run the consumer checks. The script uses the
+CycloneDX identity projection, settings, a patch document and two root
+arrays. From the repository root, install the two modules and run the
+consumer checks. The script uses the
 current reactor version for both modules. The checks include a reader rename
 and new package on an incremental build.
 

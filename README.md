@@ -35,6 +35,11 @@ plugin generates records and a reader that validates the contract while it
 reads UTF-8 bytes. The reader parses the syntax of skipped values without
 building an object model for them.
 
+In this checkout, an object root produces a record and an array root
+produces an immutable list. Both can allow null. For update documents,
+[track individual properties](jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
+to distinguish an omitted property from an explicit null.
+
 See the [plugin guide](jjson-codegen-maven-plugin/README.md) for the contract
 subset, Maven configuration, and CycloneDX example. The
 [runtime guide](jjson-stream/README.md) describes error codes, JSON Pointers and source locations.
