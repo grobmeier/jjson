@@ -167,6 +167,33 @@ public class SchemaCompilerTest {
         }
     }
 
+    @Test
+    public void rejectsInvalidScalarRestrictionsAtGenerationTime() throws Exception {
+        String template = """
+                {"title":"Doc","type":"object","properties":{"field":{%s}}}
+                """;
+        for (String definition : new String[] {
+                "\"type\":\"string\",\"enum\":[]",
+                "\"type\":\"string\",\"enum\":\"value\"",
+                "\"type\":\"string\",\"enum\":[\"a\",\"\\u0061\"]",
+                "\"type\":\"number\",\"enum\":[1.00,1e0]",
+                "\"type\":\"number\",\"enum\":[-0,0.000]",
+                "\"type\":\"integer\",\"enum\":[1.0,1]",
+                "\"type\":\"integer\",\"const\":1.2",
+                "\"type\":\"integer\",\"enum\":[9223372036854775808]",
+                "\"type\":\"boolean\",\"enum\":[true,1]",
+                "\"type\":\"boolean\",\"const\":null",
+                "\"type\":[\"boolean\",\"null\"],\"enum\":[null,null]",
+                "\"type\":\"string\",\"const\":\"other\",\"enum\":[\"only\"]",
+                "\"type\":\"string\",\"minLength\":2,\"const\":\"😀\"",
+                "\"type\":\"number\",\"minimum\":1,\"enum\":[0,-1]",
+                "\"type\":\"integer\",\"exclusiveMaximum\":1,\"const\":1",
+                "\"type\":\"array\",\"items\":{\"type\":\"string\"},\"enum\":[[]]",
+                "\"type\":\"object\",\"title\":\"Part\",\"const\":{}"}) {
+            rejected(template.formatted(definition), "$.field");
+        }
+    }
+
     private void rejected(String json, String expected) throws Exception {
         Path file = schema(json);
         var failure = assertThrows(IllegalArgumentException.class, () -> SchemaCompiler.compile(file, "example", "Reader"));

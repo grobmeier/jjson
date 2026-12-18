@@ -29,6 +29,8 @@ final class ReaderSource {
 
     private final Contract contract;
     private final LinkedHashMap<BigDecimal, String> constants = new LinkedHashMap<>();
+    private final StringJoiner choiceMethods = new StringJoiner("\n\n");
+    private int choiceCount;
 
     private ReaderSource(Contract contract) {
         this.contract = contract;
@@ -67,6 +69,9 @@ final class ReaderSource {
                         + copies + "\n        }\n    }");
             }
             readers.add(object(shape));
+        }
+        if (choiceCount > 0) {
+            readers.add(choiceMethods.toString());
         }
         var bounds = new StringJoiner("\n");
         constants.forEach((value, field) -> bounds.add("    private static final java.math.BigDecimal "
@@ -231,15 +236,69 @@ final class ReaderSource {
             case OBJECT -> "read" + value.javaType() + "(depth + 1)";
             case ARRAY -> arrayMethod + "(depth + 1)";
         };
-        return value.nullable() ? "takeNull() ? null : " + call : call;
+        String expression = value.nullable() ? "takeNull() ? null : " + call : call;
+        if (value.choices() == null) {
+            return expression;
+        }
+        // Java evaluates valueOffset() before reading the token, including an explicit null.
+        return choiceMethod(value) + "(valueOffset(), " + expression + ")";
+    }
+
+    private String choiceMethod(Value value) {
+        ScalarChoices choices = value.choices();
+        int id = choiceCount++;
+        String name = "checkChoice" + id;
+        String type = value.javaType();
+        String match;
+        if (choices.values().isEmpty()) {
+            match = "value == null";
+        } else {
+            if (choices.values().size() == 1) {
+                String literal = scalarLiteral(choices.values().get(0));
+                match = switch (value.kind()) {
+                    case STRING -> literal + ".equals(value)";
+                    case NUMBER -> "value.compareTo(" + literal + ") == 0";
+                    case BOOLEAN -> "value.booleanValue() == " + literal;
+                    case INTEGER -> "value.longValue() == " + literal;
+                    default -> throw new IllegalStateException("Expected a scalar type");
+                };
+            } else {
+                String field = "CHOICES_" + id;
+                var literals = new StringJoiner(", ");
+                choices.values().forEach(item -> literals.add(scalarLiteral(item)));
+                String set = value.kind() == Kind.NUMBER
+                        ? "new java.util.TreeSet<>(List.of(" + literals + "))"
+                        : "java.util.Set.of(" + literals + ")";
+                choiceMethods.add("    private static final java.util.Set<" + type + "> " + field + " = " + set + ";");
+                match = field + ".contains(value)";
+            }
+            if (value.nullable()) {
+                match = (choices.allowsNull() ? "value == null || " : "value != null && ") + match;
+            }
+        }
+        choiceMethods.add("""
+                    private %s %s(int offset, %s value) {
+                        if (%s) {
+                            return value;
+                        }
+                        throw %s(offset);
+                    }""".formatted(type, name, type, match, choices.constant() ? "constMismatch" : "enumMismatch")
+                .indent(4).stripTrailing());
+        return name;
+    }
+
+    private String scalarLiteral(Object value) {
+        if (value instanceof String text) {
+            return literal(text);
+        }
+        if (value instanceof BigDecimal decimal) {
+            return constants.computeIfAbsent(decimal, ignored -> "DECIMAL_" + constants.size());
+        }
+        return value instanceof Long ? value + "L" : value.toString();
     }
 
     private String bound(NumericRange.Bound bound) {
-        if (bound == null) {
-            return "null, false";
-        }
-        String field = constants.computeIfAbsent(bound.value(), ignored -> "BOUND_" + constants.size());
-        return field + ", " + bound.exclusive();
+        return bound == null ? "null, false" : scalarLiteral(bound.value()) + ", " + bound.exclusive();
     }
 
     private static String arrayName(Shape shape, Property property) {

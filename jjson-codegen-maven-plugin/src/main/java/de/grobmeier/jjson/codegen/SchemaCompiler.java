@@ -40,9 +40,12 @@ final class SchemaCompiler {
 
     record Size(int min, int max) {}
 
-    record Value(Kind kind, String javaType, boolean nullable, Size size, NumericRange range, Value item) {
-        static Value simple(Kind kind, String type, boolean nullable) {
-            return new Value(kind, type, nullable, null, null, null);
+    record Value(Kind kind, String javaType, boolean nullable, Size size, NumericRange range,
+            Value item, ScalarChoices choices) {
+        static Value scalar(Map<String, Object> schema, String location, Kind kind,
+                String javaType, boolean nullable, Size size, NumericRange range) {
+            var choices = ScalarChoices.compile(schema, location, kind, nullable, size, range);
+            return new Value(kind, javaType, nullable, size, range, null, choices);
         }
     }
 
@@ -129,18 +132,21 @@ final class SchemaCompiler {
             type = "null".equals(list.get(0)) ? list.get(1) : list.get(0);
         }
         if ("string".equals(type)) {
-            validateKeywords(schema, location, "type", "minLength", "maxLength");
-            return new Value(Kind.STRING, "String", nullable, size(schema, location, "Length"), null, null);
+            validateKeywords(schema, location, "type", "minLength", "maxLength", "enum", "const");
+            return Value.scalar(schema, location, Kind.STRING, "String", nullable,
+                    size(schema, location, "Length"), null);
         }
         if ("boolean".equals(type)) {
-            validateKeywords(schema, location, "type");
-            return Value.simple(Kind.BOOLEAN, "java.lang.Boolean", nullable);
+            validateKeywords(schema, location, "type", "enum", "const");
+            return Value.scalar(schema, location, Kind.BOOLEAN, "java.lang.Boolean", nullable, null, null);
         }
         if ("integer".equals(type) || "number".equals(type)) {
-            validateKeywords(schema, location, "type", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum");
+            validateKeywords(schema, location, "type", "minimum", "maximum", "exclusiveMinimum",
+                    "exclusiveMaximum", "enum", "const");
             boolean integer = "integer".equals(type);
-            return new Value(integer ? Kind.INTEGER : Kind.NUMBER, integer ? "java.lang.Long" : "java.math.BigDecimal",
-                    nullable, null, NumericRange.compile(schema, location, integer), null);
+            return Value.scalar(schema, location, integer ? Kind.INTEGER : Kind.NUMBER,
+                    integer ? "java.lang.Long" : "java.math.BigDecimal",
+                    nullable, null, NumericRange.compile(schema, location, integer));
         }
         if ("array".equals(type)) {
             validateKeywords(schema, location, "type", "items", "minItems", "maxItems");
@@ -149,7 +155,8 @@ final class SchemaCompiler {
             if (item.kind() == Kind.ARRAY) {
                 throw new IllegalArgumentException(location + " does not support arrays of arrays");
             }
-            return new Value(Kind.ARRAY, "List<" + item.javaType() + ">", nullable, size(schema, location, "Items"), null, item);
+            return new Value(Kind.ARRAY, "List<" + item.javaType() + ">", nullable,
+                    size(schema, location, "Items"), null, item, null);
         }
         if ("object".equals(type) && !nullable) {
             return compileObject(schema, location);
@@ -187,7 +194,7 @@ final class SchemaCompiler {
             fields.put(property, new Property(fields.size(), alias, compileValue(definition, path)));
         }
         objects.put(name, new Shape(name, fields, required, allowExtra));
-        return Value.simple(Kind.OBJECT, name, false);
+        return new Value(Kind.OBJECT, name, false, null, null, null, null);
     }
 
     private static List<String> requiredNames(Object value, Map<String, Object> fields, String location) {
