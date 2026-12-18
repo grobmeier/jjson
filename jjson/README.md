@@ -37,6 +37,25 @@ AnnotatedSetTestClass result =
 
 `result.getTest1()` returns `OK`.
 
+### Numeric properties in this checkout
+
+For each numeric property, provide one public instance setter with one
+argument. The decoder now calls that setter. A missing, overloaded or
+unsupported setter raises `JSONException`. A JSON null leaves the default
+value unchanged.
+
+- The decoder accepts `byte`, `short`, `int`, `long` and their wrappers only
+  when the value fits exactly. For example, `1e2` maps to the integer 100.
+- Use `BigDecimal` to preserve decimal precision. A `Number` setter receives
+  a `BigDecimal`. A `BigInteger` setter requires integer syntax without a
+  fraction or exponent.
+- The decoder rounds `float` and `double` values to the target precision.
+  It raises `JSONException` on overflow or if a nonzero value rounds to zero.
+  The same rules apply to `Float` and `Double`.
+
+These rules apply to scalar properties. The legacy list and array mapper
+supports string elements only.
+
 ## Encode A POJO To JSON
 
 ```java
@@ -48,6 +67,10 @@ String json = encoder.encode(value);
 The class must have `@JSON` at class level. Fields or methods that should be
 included in the JSON output must also be annotated with `@JSON`. Fields should be
 public or have matching getter methods.
+
+The encoder formats `java.util.Date` with `dd.MM.yyyy HH:mm:ss` by default.
+Use `@JSON(dateFormat = "yyyy-MM-dd")` to override the pattern on a property.
+Each call uses a separate formatter with the JVM's default locale and time zone.
 
 ## Object API
 
@@ -72,6 +95,21 @@ JSONDecoder decoder = new JSONDecoder("{\"key\":\"value\",\"key2\":{\"key3\":\"v
 JSONValue result = decoder.decode();
 String json = result.toJSON();
 ```
+
+### Decoding and escaping in this checkout
+
+Pass Java text to `JSONString` and to object keys. Remove any manual JSON
+escaping before you call these APIs. The decoder converts escapes to Java
+characters. The serializer escapes keys and values once. For standard JSON
+numbers, `JSONNumber.getValue()` preserves the input text, including decimal
+scale, exponents and negative zero.
+
+`decode()` reads one complete value. Invalid syntax and trailing data raise
+`IllegalArgumentException` with a zero-based character position.
+`JSONAnnotationDecoder` wraps this exception in `JSONException`.
+The legacy decoder still accepts trailing commas, case-insensitive literals,
+a leading plus sign and decimals such as `.5`. It writes `+2` as `2` and
+`.5` as `0.5`.
 
 The default nesting limit is 128 containers. Use `new JSONDecoder(json, maxDepth)`
 to supply a positive limit. The root object or array counts as depth one.
