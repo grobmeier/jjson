@@ -102,6 +102,37 @@ Bounds apply to present, non-null values. Use `required` for presence.
 With this contract, an empty second tag raises `MIN_LENGTH` at `/tags/1`.
 See [reader errors](../jjson-stream/README.md#reader-errors) for the API.
 
+## Scalar choices
+
+Use `enum` to allow a set of values. Use `const` to require one value.
+Both keywords apply to scalar properties and scalar array items. The
+generated Java component keeps its declared scalar type.
+
+```json
+{
+  "title": "Order",
+  "type": "object",
+  "required": ["currency"],
+  "properties": {
+    "currency": {"type": "string", "const": "EUR"},
+    "status": {"type": ["string", "null"], "enum": ["paid", "pending", null]},
+    "rates": {"type": "array", "items": {"type": "number", "enum": [0.07, 0.19]}}
+  }
+}
+```
+
+The reader compares decoded strings exactly, including case. Numeric
+comparisons ignore decimal scale. For example, `0.070` matches `0.07` and
+the returned `BigDecimal` retains its three decimal places. The reader
+skips these checks for absent optional fields. An explicit null must be
+allowed by the type and every declared restriction.
+
+The generator rejects empty enums, duplicate choices, values of the wrong
+type and combinations with no possible value. Each integer choice must
+fit in a signed 64-bit integer. If both keywords apply, the constant must
+belong to the enum. The reader checks the type and bounds first. A mismatch
+then raises `CONST` for a constant or `ENUM` for an enumeration alone.
+
 ## Property names
 
 Use a Java identifier as the JSON property name or specify the JJSON

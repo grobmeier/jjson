@@ -30,6 +30,11 @@ a string, the error code is `TYPE`, the pointer is `/components/1/name` for a
 `name` field, and the types are `string` and `boolean`. The pointer escapes
 `~` as `~0` and `/` as `~1`. Treat pointers as input data when logging them.
 
+A value outside an `enum` raises `ENUM`. A mismatch with `const` raises
+`CONST`, including when the schema declares both keywords. The reader
+checks the type and bounds first. The error message omits the rejected
+value.
+
 Value errors point to the first byte of the token. A missing member points
 to the closing brace and names the missing key. A short array points to the
 closing bracket. An excess item points to its first byte. Syntax errors
