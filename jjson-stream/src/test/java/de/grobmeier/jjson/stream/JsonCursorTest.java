@@ -45,6 +45,26 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void stopsAtTheFirstSpecialByteInEachWord() {
+        for (int offset = 0; offset < Long.BYTES; offset++) {
+            String prefix = "#]a".repeat(8) + "b".repeat(offset);
+            for (String text : new String[] {"", "é", "漢", "😀", "😀é"}) {
+                var cursor = new Cursor("\"" + prefix + text + "\",\"next field\"");
+                assertEquals(prefix + text, cursor.readString());
+                cursor.expect(',');
+                assertEquals("next field", cursor.readString());
+                cursor.finish();
+            }
+            var escaped = new Cursor("\"" + prefix + "\\u00e9\\t\\\"more text\"");
+            assertEquals(prefix + "é\t\"more text", escaped.readString());
+            escaped.finish();
+            var control = new Cursor("\"" + prefix + "\tmore text\"");
+            var failure = assertThrows(JsonReadException.class, control::readString);
+            assertEquals(prefix.length() + 2, failure.getByteOffset());
+        }
+    }
+
+    @Test
     public void validatesSyntaxWhileSkippingValues() {
         var cursor = new Cursor("{\"unused\":[-1.25e+2,true,null,{},[\"café\"]]}");
         cursor.skipValue(0);

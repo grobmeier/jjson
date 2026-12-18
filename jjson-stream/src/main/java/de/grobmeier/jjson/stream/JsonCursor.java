@@ -31,7 +31,7 @@ import java.util.Objects;
  */
 public abstract class JsonCursor {
     private static final VarHandle ASCII_WORD = MethodHandles.byteArrayViewVarHandle(
-            long[].class, ByteOrder.nativeOrder());
+            long[].class, ByteOrder.LITTLE_ENDIAN);
     private static final long BYTE_HIGH_BITS = 0x8080808080808080L;
     private static final long BYTE_LOW_BITS = 0x0101010101010101L;
     private static final long BYTE_TOP_THREE_BITS = 0xe0e0e0e0e0e0e0e0L;
@@ -167,51 +167,48 @@ public abstract class JsonCursor {
         boolean escaped = false;
         textIsAscii = true;
         while (position < source.length) {
-            int end = position + Math.min(Long.BYTES, source.length - position);
-            if (end - position == Long.BYTES && isPlainAscii((long) ASCII_WORD.get(source, position))) {
-                position = end;
-                continue;
-            }
-            do {
-                int value = source[position++] & 0xff;
-                if (value == '"') {
-                    textEnd = position - 1;
-                    return escaped;
+            if (position <= source.length - Long.BYTES) {
+                long bytes = (long) ASCII_WORD.get(source, position);
+                long special = (bytes & BYTE_HIGH_BITS) | zeroBytes(bytes & BYTE_TOP_THREE_BITS)
+                        | zeroBytes(bytes ^ BYTE_QUOTES) | zeroBytes(bytes ^ BYTE_BACKSLASHES);
+                if (special == 0) {
+                    position += Long.BYTES;
+                    continue;
                 }
-                if (value == '\\') {
-                    escaped = true;
-                    switch (next()) {
-                        case '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> { }
-                        case 'u' -> {
-                            for (int i = 0; i < 4; i++) {
-                                if (Character.digit(next(), 16) < 0) {
-                                    throw error("Invalid Unicode escape");
-                                }
+                // Little-endian order maps the first special byte to the lowest set bit.
+                position += Long.numberOfTrailingZeros(special) / Byte.SIZE;
+            }
+            int value = source[position++] & 0xff;
+            if (value == '"') {
+                textEnd = position - 1;
+                return escaped;
+            }
+            if (value == '\\') {
+                escaped = true;
+                switch (next()) {
+                    case '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> { }
+                    case 'u' -> {
+                        for (int i = 0; i < 4; i++) {
+                            if (Character.digit(next(), 16) < 0) {
+                                throw error("Invalid Unicode escape");
                             }
                         }
-                        default -> throw error("Invalid string escape");
                     }
-                } else if (value < 0x20) {
-                    throw error("Unescaped control character in string");
-                } else if (value >= 0x80) {
-                    textIsAscii = false;
-                    validateUtf8(value);
+                    default -> throw error("Invalid string escape");
                 }
-            } while (position < end);
+            } else if (value < 0x20) {
+                throw error("Unescaped control character in string");
+            } else if (value >= 0x80) {
+                textIsAscii = false;
+                validateUtf8(value);
+            }
         }
         throw error("Unterminated string");
     }
 
-    private static boolean isPlainAscii(long bytes) {
-        // Leave control bytes, non-ASCII bytes, quotes, and escapes to the scalar loop.
-        return (bytes & BYTE_HIGH_BITS) == 0
-                && !hasZeroByte(bytes & BYTE_TOP_THREE_BITS)
-                && !hasZeroByte(bytes ^ BYTE_QUOTES)
-                && !hasZeroByte(bytes ^ BYTE_BACKSLASHES);
-    }
-
-    private static boolean hasZeroByte(long bytes) {
-        return ((bytes - BYTE_LOW_BITS) & ~bytes & BYTE_HIGH_BITS) != 0;
+    private static long zeroBytes(long bytes) {
+        // A borrow can flag a later byte. Only the first matching byte is used.
+        return (bytes - BYTE_LOW_BITS) & ~bytes & BYTE_HIGH_BITS;
     }
 
     private void validateUtf8(int first) {
