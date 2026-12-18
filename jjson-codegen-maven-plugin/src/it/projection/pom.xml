@@ -77,6 +77,33 @@
                             <readerClass>ScoresReader</readerClass>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>versions-reader</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/versions.json</schema>
+                            <packageName>example.generated</packageName>
+                            <readerClass>VersionsReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>inventory-reader</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/inventory.json</schema>
+                            <packageName>example.generated</packageName>
+                            <readerClass>InventoryReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>prices-reader</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/prices.json</schema>
+                            <packageName>example.generated</packageName>
+                            <readerClass>PricesReader</readerClass>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>

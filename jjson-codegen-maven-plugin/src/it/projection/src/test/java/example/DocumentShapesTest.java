@@ -16,17 +16,16 @@
 package example;
 
 import de.grobmeier.jjson.stream.JsonField;
-import de.grobmeier.jjson.stream.JsonReadException;
 import de.grobmeier.jjson.stream.JsonReadException.Code;
 import example.generated.ContactsReader;
 import example.generated.PatchReader;
 import example.generated.ScoresReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 import org.junit.Test;
 
+import static example.ReaderAssertions.bytes;
+import static example.ReaderAssertions.rejected;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -153,16 +152,5 @@ public class DocumentShapesTest {
         rejected(PatchReader::read, "null {}", Code.SYNTAX, "");
         rejected(ContactsReader::read, "null []", Code.SYNTAX, "");
         rejected(ScoresReader::read, "[5] []", Code.SYNTAX, "");
-    }
-
-    private static JsonReadException rejected(Function<byte[], ?> read, String input, Code code, String pointer) {
-        var failure = assertThrows(JsonReadException.class, () -> read.apply(bytes(input)));
-        assertEquals(input, code, failure.getCode());
-        assertEquals(input, pointer, failure.getPointer());
-        return failure;
-    }
-
-    private static byte[] bytes(String input) {
-        return input.getBytes(StandardCharsets.UTF_8);
     }
 }

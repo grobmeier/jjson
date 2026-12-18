@@ -50,9 +50,10 @@ Use its version for both the plugin and the runtime.
 ## Contract format
 
 The plugin accepts a subset of JSON Schema 2020-12. The root can be an
-object or an array. Give each object a unique Java type name in `title`. Use `properties`
-and `required` for its members. Use boolean `additionalProperties` to allow or
-reject other fields. Non-recursive local `$defs` references can name objects.
+object or an array. For objects with fixed fields, give each record a
+unique Java type name in `title`. Use `properties` and `required` for its
+members. Use boolean `additionalProperties` to allow or reject other fields.
+Non-recursive local `$defs` references can name records.
 
 | Contract type | Java component | Rules |
 | --- | --- | --- |
@@ -60,7 +61,8 @@ reject other fields. Non-recursive local `$defs` references can name objects.
 | `boolean` | `Boolean` | The input must be a JSON boolean. |
 | `integer` | `Long` | The value must be integral and fit in a signed 64-bit integer. |
 | `number` | `BigDecimal` | The reader converts the JSON decimal directly, without rounding through a double. |
-| `object` | Generated record | The object can reference other declared records. |
+| `object` with fixed fields | Generated record | The object can reference other declared records. |
+| `object` with a schema in `additionalProperties` | Immutable `Map<String, T>` | Values can be scalars or records. |
 | `array` | Immutable `List<T>` | Items can be scalar values or objects. Nested arrays are unsupported. |
 
 To allow explicit JSON null, pair a type with `"null"` in either order.
@@ -71,6 +73,45 @@ A required nullable property must still appear in its parent object.
 
 For integers, `1.0` and `1e2` are valid. Fractional values and overflow raise
 `JsonReadException`. The Java `BigDecimal` range applies to decimal numbers.
+
+## Dynamic maps
+
+Use a map when the input supplies the keys and each value follows the same
+schema. This [versions contract](src/it/projection/src/main/schema/versions.json)
+accepts a null root or a dictionary of non-empty strings.
+
+```json
+{
+  "type": ["object", "null"],
+  "additionalProperties": {"type": "string", "minLength": 1}
+}
+```
+
+```java
+byte[] input = """
+        {"@scope/lib":"1.0","core":"2.1"}
+        """.getBytes(StandardCharsets.UTF_8);
+Map<String, String> versions = VersionsReader.read(input);
+String version = versions.get("@scope/lib");
+```
+
+The reader preserves input order. It decodes keys before checking for
+duplicates. A repeated key raises `DUPLICATE` at the second key, even if the
+first value was null. An empty version for `@scope/lib` raises `MIN_LENGTH`
+at `/@scope~1lib`.
+
+- Declare a map at the root, in a record property or as an array item.
+  The optional map title is descriptive. It creates no Java class.
+- Set nullability on the map and its values separately. When values can be
+  null, use `containsKey` to distinguish a missing entry from a null value.
+  Use `x-java-presence` on a declared property to track the map itself.
+- Use scalars, inline records or local record references as values.
+  The plugin rejects direct array and map values. It also rejects
+  `properties` or `required` alongside a schema in `additionalProperties`.
+
+See the [inventory](src/it/projection/src/main/schema/inventory.json) and
+[prices](src/it/projection/src/main/schema/prices.json) examples for
+nullable record values and arrays of maps.
 
 ## Root arrays
 
@@ -211,8 +252,8 @@ name. Use the original JSON key in `required`.
 
 The generated record exposes `bomRef()` and `dependsOn()`. The generator
 rejects invalid or duplicate Java names within an object, unsupported
-keywords, and unresolved references. Each object can declare up to 254
-components. Each object tracks its own required and duplicate members.
+keywords, and unresolved references. Each record can declare up to 254
+components. Each record tracks its own required and duplicate members.
 
 The reader checks syntax in skipped fields and rejects duplicate projected
 members. The nesting limit is 128 containers. Reader failures raise
@@ -221,10 +262,9 @@ members. The nesting limit is 128 containers. Reader failures raise
 ## Example
 
 The [consumer build](src/it/projection/pom.xml) generates readers for a
-CycloneDX identity projection, settings, a patch document and two root
-arrays. From the repository root, install the two modules and run the
-consumer checks. The script uses the
-current reactor version for both modules. The checks include a reader rename
+CycloneDX identity projection, settings, a patch document, root arrays
+and maps. From the repository root, install the two modules and run the
+consumer checks. The script uses the current reactor version for both modules. The checks include a reader rename
 and new package on an incremental build.
 
 ```sh

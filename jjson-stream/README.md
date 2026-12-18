@@ -6,10 +6,17 @@ only `java.base`. Configure the codegen plugin at build time and add
 `de.grobmeier.json:jjson-stream` as an application dependency.
 
 Call the generated reader's `read(byte[])` method with UTF-8 JSON. An object
-root returns a typed record. An array root returns an immutable `List<T>`.
+with fixed fields returns a typed record. A [dictionary](../jjson-codegen-maven-plugin/README.md#dynamic-maps)
+returns an immutable `Map<String, T>` in input order. An array returns an
+immutable `List<T>`.
 A permitted null root returns Java null. The reader keeps the input byte
 array for the duration of the read and checks JSON syntax in skipped fields.
 The nesting limit is 128 containers. A root object or array counts as one.
+
+Generated record constructors copy maps, including maps inside lists.
+If a map permits null values, `map.containsKey(key)` tells you whether
+the input included the key. A missing key and an explicit null both
+return null from `map.get(key)`.
 
 ## Property presence
 

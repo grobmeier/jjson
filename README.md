@@ -35,8 +35,9 @@ plugin generates records and a reader that validates the contract while it
 reads UTF-8 bytes. The reader parses the syntax of skipped values without
 building an object model for them.
 
-In this checkout, an object root produces a record and an array root
-produces an immutable list. Both can allow null. For update documents,
+In this checkout, generated readers return records, immutable lists or
+[typed maps](jjson-codegen-maven-plugin/README.md#dynamic-maps).
+Each root type can allow null. For update documents,
 [track individual properties](jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
 to distinguish an omitted property from an explicit null.
 
