@@ -23,7 +23,9 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -54,6 +56,18 @@ public abstract class JsonCursor {
 
     protected static <T> List<T> copyNullableItems(List<T> values) {
         return Collections.unmodifiableList(new ArrayList<>(values));
+    }
+
+    protected static <T> Map<String, T> copyMap(Map<String, T> values) {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(values));
+    }
+
+    protected static <T> List<Map<String, T>> copyMapItems(List<Map<String, T>> values, boolean nullable) {
+        var result = new ArrayList<Map<String, T>>(values.size());
+        for (var item : values) {
+            result.add(nullable && item == null ? null : copyMap(item));
+        }
+        return Collections.unmodifiableList(result);
     }
 
     protected final boolean isAsciiString() {
@@ -103,7 +117,7 @@ public abstract class JsonCursor {
     protected final int mark(int seen, int field) {
         int flag = 1 << field;
         if ((seen & flag) != 0) {
-            throw memberError(Code.DUPLICATE, "Duplicate projected member");
+            throw duplicateMember();
         }
         return seen | flag;
     }
@@ -111,7 +125,7 @@ public abstract class JsonCursor {
     protected final long mark(long seen, int bit) {
         long flag = 1L << bit;
         if ((seen & flag) != 0) {
-            throw memberError(Code.DUPLICATE, "Duplicate projected member");
+            throw duplicateMember();
         }
         return seen | flag;
     }
@@ -515,6 +529,10 @@ public abstract class JsonCursor {
             return failure(code, message, position);
         }
         return new JsonReadException(message, code, source, textStart - 1, decodeString(true), null, null);
+    }
+
+    protected final JsonReadException duplicateMember() {
+        return memberError(Code.DUPLICATE, "Duplicate projected member");
     }
 
     protected final JsonReadException unexpectedMember() {

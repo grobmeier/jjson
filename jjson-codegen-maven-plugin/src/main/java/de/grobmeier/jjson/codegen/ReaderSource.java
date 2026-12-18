@@ -62,18 +62,18 @@ final class ReaderSource {
                             + "                throw new java.lang.NullPointerException(" + literal(name) + ");\n"
                             + "            }");
                 }
-                if (value.kind() == Kind.ARRAY) {
+                if (value.kind() == Kind.ARRAY || value.kind() == Kind.MAP) {
                     if (property.trackPresence()) {
-                        String list = name + ".value()";
-                        copies.add("            if (" + list + " != null) {\n"
+                        String contents = name + ".value()";
+                        copies.add("            if (" + contents + " != null) {\n"
                                 + "                " + name + " = new " + FIELD_TYPE + "<>(true, "
-                                + copyList(value, list) + ");\n"
+                                + copyCollection(value, contents) + ");\n"
                                 + "            }");
                     } else {
                         copies.add("            " + name + " = " + name + " == null ? null : "
-                                + copyList(value, name) + ";");
+                                + copyCollection(value, name) + ";");
                     }
-                    readers.add(array(arrayName(shape, property), value, false).indent(4).stripTrailing());
+                    addCollection(readers, collectionName(shape, property), value, false);
                 }
             });
             String declaration = "    public record " + shape.name() + "(" + parameters + ")";
@@ -87,9 +87,10 @@ final class ReaderSource {
         }
         Value root = contract.root();
         String rootCall;
-        if (root.kind() == Kind.ARRAY) {
-            readers.add(array("arrayRoot", root, true).indent(4).stripTrailing());
-            rootCall = "reader.arrayRoot(0)";
+        if (root.kind() == Kind.ARRAY || root.kind() == Kind.MAP) {
+            String method = root.kind() == Kind.MAP ? "mapRoot" : "arrayRoot";
+            addCollection(readers, method, root, true);
+            rootCall = "reader." + method + "(0)";
         } else {
             rootCall = "reader.read" + root.javaType() + "(0)";
         }
@@ -215,7 +216,7 @@ final class ReaderSource {
             } else {
                 arguments.add(variable);
             }
-            String expression = read(property.value(), arrayName(shape, property));
+            String expression = read(property.value(), collectionName(shape, property));
             cases.add("""
                     case %d -> {
                         %s = mark(%s, %d);
@@ -252,7 +253,7 @@ final class ReaderSource {
                             shape.name(), arguments);
     }
 
-    private String read(Value value, String arrayMethod) {
+    private String read(Value value, String collectionMethod) {
         String call = switch (value.kind()) {
             case STRING -> value.size() == null ? "readString()"
                     : "readSizedString(" + value.size().min() + ", " + value.size().max() + ")";
@@ -264,7 +265,7 @@ final class ReaderSource {
                         + bound(range.upper()) + ")";
             }
             case OBJECT -> "read" + value.javaType() + "(depth + 1)";
-            case ARRAY -> arrayMethod + "(depth + 1)";
+            case ARRAY, MAP -> collectionMethod + "(depth + 1)";
         };
         String expression = value.nullable() ? "takeNull() ? null : " + call : call;
         if (value.choices() == null) {
@@ -331,8 +332,53 @@ final class ReaderSource {
         return bound == null ? "null, false" : scalarLiteral(bound.value()) + ", " + bound.exclusive();
     }
 
-    private static String arrayName(Shape shape, Property property) {
-        return "array" + shape.name() + "_" + property.index();
+    private static String collectionName(Shape shape, Property property) {
+        String prefix = property.value().kind() == Kind.MAP ? "map" : "array";
+        return prefix + shape.name() + "_" + property.index();
+    }
+
+    private void addCollection(StringJoiner readers, String method, Value value, boolean root) {
+        if (value.kind() == Kind.MAP) {
+            readers.add(map(method, value, root).indent(4).stripTrailing());
+            return;
+        }
+        if (value.item().kind() == Kind.MAP) {
+            readers.add(map(method + "Item", value.item(), root).indent(4).stripTrailing());
+        }
+        readers.add(array(method, value, root).indent(4).stripTrailing());
+    }
+
+    private String map(String method, Value map, boolean root) {
+        // Only root collections escape without a defensive copy in a record constructor.
+        String result = root ? "java.util.Collections.unmodifiableMap(values)" : "values";
+        return """
+                    private %s %s(int depth) {
+                        checkDepth(depth);
+                        expect('{');
+                        var values = new java.util.LinkedHashMap<String, %s>();
+                        if (!take('}')) {
+                            do {
+                                String key = decodeString(scanString());
+                                expect(':');
+                                if (values.containsKey(key)) {
+                                    throw duplicateMember();
+                                }
+                                values.put(key, %s);
+                            } while (take(','));
+                            expect('}');
+                        }
+                        return %s;
+                    }""".formatted(map.javaType(), method, map.item().javaType(), read(map.item(), null), result);
+    }
+
+    private static String copyCollection(Value value, String expression) {
+        if (value.kind() == Kind.MAP) {
+            return "JsonCursor.copyMap(" + expression + ")";
+        }
+        if (value.item().kind() == Kind.MAP) {
+            return "JsonCursor.copyMapItems(" + expression + ", " + value.item().nullable() + ")";
+        }
+        return copyList(value, expression);
     }
 
     private static String copyList(Value array, String expression) {
@@ -370,6 +416,6 @@ final class ReaderSource {
                         %s
                         return %s;
                     }""".formatted(item.javaType(), method, empty, item.javaType(),
-                            upper, read(item, null), lower, result);
+                            upper, read(item, method + "Item"), lower, result);
     }
 }

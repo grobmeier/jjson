@@ -211,6 +211,33 @@ public class SchemaCompilerTest {
     }
 
     @Test
+    public void rejectsUnsupportedMapDeclarations() throws Exception {
+        String dictionary = """
+                {"type":"object","additionalProperties":%s}
+                """;
+        for (String item : new String[] {
+                "{\"type\":\"array\",\"items\":{\"type\":\"string\"}}",
+                "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"integer\"}}"}) {
+            rejected(dictionary.formatted(item), "$.additionalProperties must describe a scalar or record");
+        }
+        rejected(dictionary.formatted("{\"type\":\"string\",\"x-java-presence\":true}"), "x-java-presence");
+        rejected(dictionary.formatted("{\"type\":\"integer\",\"maximum\":\"3\"}"), "$.additionalProperties");
+        rejected(dictionary.formatted("null"), "additionalProperties");
+        rejected("""
+                {"type":"object","additionalProperties":{"type":"boolean"},"title":42}
+                """, "title must be a string");
+        rejected("""
+                {"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":{"type":"string"}}
+                """, "unsupported keyword 'properties'");
+        rejected("""
+                {"type":"object","required":["id"],"additionalProperties":{"type":"integer"}}
+                """, "unsupported keyword 'required'");
+        rejected("""
+                {"type":"object","additionalProperties":{"type":"integer"},"maxProperties":5}
+                """, "unsupported keyword 'maxProperties'");
+    }
+
+    @Test
     public void rejectsInvalidBoundsAtGenerationTime() throws Exception {
         String template = """
                 {"title":"Doc","type":"object","properties":{"field":{%s}}}

@@ -36,7 +36,7 @@ final class SchemaCompiler {
             "JsonCursor", "String", "Object", "Class", "Record", "List", "ArrayList", "Byte",
             "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
 
-    enum Kind { OBJECT, ARRAY, STRING, BOOLEAN, INTEGER, NUMBER }
+    enum Kind { OBJECT, ARRAY, MAP, STRING, BOOLEAN, INTEGER, NUMBER }
 
     record Size(int min, int max) {}
 
@@ -82,7 +82,7 @@ final class SchemaCompiler {
 
     private Contract compileRoot(Map<String, Object> schema, String packageName) {
         Value root = compileValue(schema, "$");
-        if (root.kind() != Kind.OBJECT && root.kind() != Kind.ARRAY) {
+        if (root.kind() != Kind.OBJECT && root.kind() != Kind.MAP && root.kind() != Kind.ARRAY) {
             throw new IllegalArgumentException("The root type must be object or array");
         }
         for (String name : definitions.keySet()) {
@@ -159,13 +159,33 @@ final class SchemaCompiler {
                     size(schema, location, "Items"), null, item, null);
         }
         if ("object".equals(type)) {
+            if (schema.get("additionalProperties") instanceof Map<?, ?>) {
+                return compileMap(schema, location, nullable);
+            }
             return compileObject(schema, location, nullable);
         }
         throw new IllegalArgumentException(location + " uses an unsupported type");
     }
 
+    private Value compileMap(Map<String, Object> schema, String location, boolean nullable) {
+        validateKeywords(schema, location, "type", "title", "additionalProperties");
+        if (schema.containsKey("title") && !(schema.get("title") instanceof String)) {
+            throw new IllegalArgumentException(location + ".title must be a string");
+        }
+        String path = location + ".additionalProperties";
+        Value item = compileValue(object(schema.get("additionalProperties"), path), path);
+        if (item.kind() == Kind.ARRAY || item.kind() == Kind.MAP) {
+            throw new IllegalArgumentException(path + " must describe a scalar or record");
+        }
+        return new Value(Kind.MAP, "java.util.Map<String, " + item.javaType() + ">", nullable,
+                null, null, item, null);
+    }
+
     private Value compileObject(Map<String, Object> schema, String location, boolean nullable) {
         validateKeywords(schema, location, "type", "title", "properties", "required", "additionalProperties");
+        if (!(schema.getOrDefault("additionalProperties", true) instanceof Boolean allowExtra)) {
+            throw new IllegalArgumentException(location + ".additionalProperties must be a boolean or schema");
+        }
         String name = javaName(schema.get("title"), location + ".title", true);
         if (name.equals(readerName) || objects.containsKey(name)) {
             throw new IllegalArgumentException(location + " reuses Java type " + name);
@@ -174,9 +194,6 @@ final class SchemaCompiler {
         objects.put(name, null);
         Map<String, Object> properties = object(schema.getOrDefault("properties", Map.of()), location + ".properties");
         List<String> required = requiredNames(schema.getOrDefault("required", List.of()), properties, location);
-        if (!(schema.getOrDefault("additionalProperties", true) instanceof Boolean allowExtra)) {
-            throw new IllegalArgumentException(location + ".additionalProperties must be a boolean");
-        }
         var fields = new LinkedHashMap<String, Property>();
         var javaNames = new HashSet<String>();
         if (properties.size() > 254) {
