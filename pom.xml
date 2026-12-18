@@ -40,6 +40,15 @@
         <module>jjson</module>
     </modules>
 
+    <profiles>
+        <profile>
+            <id>benchmarks</id>
+            <modules>
+                <module>jjson-benchmarks</module>
+            </modules>
+        </profile>
+    </profiles>
+
     <issueManagement>
         <system>GitHub</system>
         <url>https://github.com/grobmeier/jjson/issues</url>
