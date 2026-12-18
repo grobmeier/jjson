@@ -25,6 +25,7 @@ import java.util.List;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -116,6 +117,112 @@ public class GeneratedReadersTest {
         assertRejected("{\"label\":\"ok\",\"tags\":[\"abcd\"]}", "Maximum string length");
         assertRejected("{\"label\":\"ok\",\"price\":\"1.0\"}", "digit");
         assertRejected("{\"label\":\"ok\",\"enabled\":\"true\"}", "boolean");
+    }
+
+    @Test
+    public void enforcesNestedRequiredMembersAndLocalReferences() {
+        for (String input : List.of("{}", "{\"metadata\":{}}",
+                "{\"metadata\":{\"component\":{\"name\":123}}}",
+                "{\"metadata\":{\"component\":{}},\"components\":[{\"name\":123}]}")) {
+            assertThrows(JsonReadException.class, () -> CdxReader.read(bytes(input)));
+        }
+        var document = CdxReader.read(bytes("""
+                {"metadata":{"component":{"name":"root","extra":true}},"components":[{"name":"nested"}]}
+                """));
+        assertEquals("root", document.metadata().component().name());
+        assertEquals("nested", document.components().get(0).name());
+    }
+
+    @Test
+    public void countsDecodedCodePointsAndArrayEntries() {
+        assertEquals("a😀", settings("\"title\":\"a\\ud83d\\ude00\"").title());
+        assertEquals("a😀b", settings("\"title\":\"a😀b\"").title());
+        assertNull(settings("\"title\":null").title());
+        assertNull(settings("\"batch\":null").batch());
+        assertEquals(1, settings("\"batch\":[null]").batch().size());
+        assertEquals(List.of(0L, 2L), settings("\"batch\":[0,2]").batch());
+        assertEquals(List.of(), settings("\"none\":[]").none());
+        for (String member : List.of("\"title\":\"😀\"", "\"title\":\"abcd\"",
+                "\"batch\":[]", "\"batch\":[0,null,1]", "\"batch\":[-1]", "\"batch\":[3]",
+                "\"none\":[\"one\"]")) {
+            assertThrows(JsonReadException.class, () -> settings(member));
+        }
+    }
+
+    @Test
+    public void comparesBoundsWithoutRounding() {
+        assertEquals(Long.valueOf(1), settings("\"units\":1.0").units());
+        assertEquals(Long.valueOf(1000), settings("\"units\":1e3").units());
+        assertEquals(new BigDecimal("0.1"), settings("\"window\":0.1").window());
+        diagnostic("\"window\":-1", "-1", "EXCLUSIVE_MINIMUM", "/window");
+        diagnostic("\"window\":0.2", "0.2", "MAXIMUM", "/window");
+        assertEquals(new BigDecimal("1.500"), settings("\"margin\":1.500").margin());
+        assertEquals(new BigDecimal("0.12345678901234567891"),
+                settings("\"margin\":0.12345678901234567891").margin());
+        for (String member : List.of("\"units\":0", "\"units\":1001", "\"margin\":0.1234567890123456789",
+                "\"margin\":0.12345678901234567889", "\"margin\":1.500000000000000001")) {
+            assertThrows(JsonReadException.class, () -> settings(member));
+        }
+    }
+
+    private static SettingsReader.Settings settings(String property) {
+        return SettingsReader.read(bytes("{\"label\":\"ok\"," + property + "}"));
+    }
+
+    @Test
+    public void locatesNestedTypesUsingOriginalEscapedNames() {
+        String input = "{\r\n  \"label\":\"😀\", \"a~\\/b\": [\"é\", 42]}";
+        var failure = assertThrows(JsonReadException.class, () -> SettingsReader.read(bytes(input)));
+        assertEquals(JsonReadException.Code.TYPE, failure.getCode());
+        assertEquals("/a~0~1b/1", failure.getPointer());
+        assertEquals("string", failure.getExpectedType());
+        assertEquals("number", failure.getActualType());
+        assertEquals(bytes(input.substring(0, input.indexOf("42"))).length, failure.getByteOffset());
+        assertEquals(2, failure.getLine());
+        assertEquals(1 + input.codePointCount(3, input.indexOf("42")), failure.getColumn());
+        assertFalse(failure.getMessage().contains("42"));
+
+        String nested = "{\"metadata\":{\"component\":{}},\"components\":[{}, {\"name\":false}]}";
+        var item = assertThrows(JsonReadException.class, () -> CdxReader.read(bytes(nested)));
+        assertEquals("/components/1/name", item.getPointer());
+        assertEquals(nested.indexOf("false"), item.getByteOffset());
+        assertEquals("boolean", item.getActualType());
+    }
+
+    @Test
+    public void locatesBoundsAndMemberErrors() {
+        diagnostic("\"batch\":[0,1, 2]", "2]", "MAX_ITEMS", "/batch/2");
+        diagnostic("\"batch\":[0,1,]", "]", "SYNTAX", "/batch/2");
+        diagnostic("\"batch\":[ ]", "]", "MIN_ITEMS", "/batch");
+        diagnostic("\"units\": 0", "0", "MINIMUM", "/units");
+        diagnostic("\"margin\": 2.0", "2.0", "MAXIMUM", "/margin");
+        diagnostic("\"units\":1001", "1001", "EXCLUSIVE_MAXIMUM", "/units");
+        diagnostic("\"margin\":0", "0", "EXCLUSIVE_MINIMUM", "/margin");
+        diagnostic("\"title\":\"a\"", "\"a\"", "MIN_LENGTH", "/title");
+        diagnostic("\"tags\":[\"test\"]", "\"test\"", "MAX_LENGTH", "/tags/0");
+        diagnostic("\"bom-ref\":1", "1", "TYPE", "/bom-ref");
+        diagnostic("\"bom-ref\":\"1\",\"bom\\u002dref\":\"2\"", "\"bom\\u002dref\"", "DUPLICATE", "/bom-ref");
+        diagnostic("\"other\":null", "\"other\"", "ADDITIONAL_PROPERTY", "/other");
+        diagnostic("\"ids\":[1,2.1]", "2.1", "INTEGER_RANGE", "/ids/1");
+        diagnostic("\"\":true", "true", "TYPE", "/");
+        diagnostic("\"count\":1e+", "}", "SYNTAX", "/count");
+        var root = assertThrows(JsonReadException.class, () -> SettingsReader.read(bytes("  []")));
+        assertEquals("", root.getPointer());
+        assertEquals(2, root.getByteOffset());
+        assertEquals("object", root.getExpectedType());
+        assertEquals("array", root.getActualType());
+        var missing = assertThrows(JsonReadException.class, () -> CdxReader.read(bytes("{\"metadata\":{ }}")));
+        assertEquals("/metadata/component", missing.getPointer());
+        assertEquals(14, missing.getByteOffset());
+        assertEquals(JsonReadException.Code.REQUIRED, missing.getCode());
+    }
+
+    private static void diagnostic(String property, String token, String code, String pointer) {
+        String input = "{\"label\":\"ok\"," + property + "}";
+        var failure = assertThrows(JsonReadException.class, () -> SettingsReader.read(bytes(input)));
+        assertEquals(property, code, failure.getCode().name());
+        assertEquals(property, pointer, failure.getPointer());
+        assertEquals(property, input.indexOf(token), failure.getByteOffset());
     }
 
     private static void assertRejected(String input, String message) {
