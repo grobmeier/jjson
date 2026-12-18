@@ -39,21 +39,27 @@ See the [plugin guide](jjson-codegen-maven-plugin/README.md) for the contract
 subset, Maven configuration, and CycloneDX example. The
 [runtime guide](jjson-stream/README.md) describes reader failures and byte offsets.
 
-## CycloneDX benchmark
+## Reader benchmarks
+
+The optional [JMH module](jjson-benchmarks/README.md) compares generated
+readers and handwritten Jackson streaming code on the same preloaded bytes.
+It checks both component identities and ordered dependency graphs against
+21 published CycloneDX files. The default build excludes the module.
+
+## SBOM Verifier completeness benchmark
 
 SBOM Verifier's Maven benchmark measures a file read, component identity
 conversion, and the completeness rule. On its own release SBOM, JJSON
-took 179 µs and allocated 384 kB per check. Jackson streaming took 196 µs
-and allocated 389 kB. The standard CycloneDX parser took 4.66 ms and
-allocated 6.53 MB. These are local JMH means on arm64 macOS with JDK 21.
+took 177 µs and allocated 392 kB per check. Jackson streaming took 191 µs
+and allocated 385 kB. The standard CycloneDX parser took 3.81 ms and
+allocated 6.52 MB. These are local JMH means on arm64 macOS with JDK 21.
 All three readers matched 63 completeness outcomes across 21 published SBOMs.
 
 The workload covers selected fields and the completeness rule. Full schema
 validation and Maven dependency resolution are outside the measurement.
 Run the [consumer example](jjson-codegen-maven-plugin/README.md#example) to
-check the generated reader in Maven. To repeat the timings, follow
-`benchmarks/README.md` in the SBOM Verifier checkout that includes the JJSON
-adapter and benchmark module.
+check the generated reader in Maven. See the [study and raw results](https://grobmeier.solutions/jjson/benchmarks/)
+for the complete methodology and measurement intervals.
 
 ## Build
 

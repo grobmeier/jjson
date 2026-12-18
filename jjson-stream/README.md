@@ -21,5 +21,6 @@ identifier with `@Serial`.
 
 ## Benchmark
 
-See the [CycloneDX benchmark](../README.md#cyclonedx-benchmark) for the measured
-completeness workload and the Maven benchmark location.
+See the [reader benchmarks](../jjson-benchmarks/README.md) for parsing
+measurements and the [SBOM Verifier study](https://grobmeier.solutions/jjson/benchmarks/)
+for the complete application workload.

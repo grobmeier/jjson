@@ -27,13 +27,17 @@ bash jjson-benchmarks/fetch-fixtures.sh
 ```
 
 The check compares the generated and handwritten records for every input.
-It verifies SHA-256 digests. Each JMH fork
+It verifies SHA-256 digests and the expected graph totals. Each JMH fork
 performs the same checks before timing. A mismatch stops the run.
 
 ## Interpret results
 
 - `jjson` and `jackson` read the document format, specification version,
   project identity and top-level component identities.
+- `graphJjson` and `graphJackson` read the numeric document version, project
+  and component identities including `bom-ref`, and ordered dependency targets.
+  The 21 documents contain 162 top-level components, 183 dependency entries
+  and 308 directed edges.
 - `verifier` processes one SBOM Verifier 0.3.1 file per operation.
   `corpus` processes all 21 files per operation, including that verifier file.
 
@@ -48,3 +52,9 @@ iterations and six measurement iterations of 700 ms each. Compare
 `avgt` in microseconds per operation and `gc.alloc.rate.norm` in bytes per
 operation. Inspect individual forks and confidence intervals before drawing
 conclusions. Each run replaces `jjson-benchmarks/target/results.json`.
+
+To run only the graph comparison on the corpus, use the following command.
+
+```bash
+bash jjson-benchmarks/run.sh 'benchmark.Readers.graph.*' -p workload=corpus
+```

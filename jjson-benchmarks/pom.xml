@@ -50,6 +50,14 @@
                             <readerClass>CdxReader</readerClass>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>graph</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/cyclonedx-graph.json</schema>
+                            <readerClass>GraphReader</readerClass>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>

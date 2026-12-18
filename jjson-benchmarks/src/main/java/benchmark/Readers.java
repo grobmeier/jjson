@@ -16,6 +16,7 @@
 package benchmark;
 
 import benchmark.generated.CdxReader;
+import benchmark.generated.GraphReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,6 +47,9 @@ public class Readers {
 
     @Setup
     public void load() throws Exception {
+        int components = 0;
+        int dependencies = 0;
+        int edges = 0;
         Path repository = Path.of(System.getenv().getOrDefault("JJSON_FIXTURES",
                 Path.of(System.getProperty("user.home"), ".m2", "repository").toString()));
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
@@ -71,7 +75,19 @@ public class Readers {
             if (!CdxReader.read(bytes).equals(JacksonProjection.read(bytes))) {
                 throw new IllegalStateException("Component identities differ in " + path);
             }
+            var graph = GraphReader.read(bytes);
+            if (!graph.equals(JacksonGraph.read(bytes))) {
+                throw new IllegalStateException("Dependency graphs differ in " + path);
+            }
+            components += graph.components() == null ? 0 : graph.components().size();
+            dependencies += graph.dependencies().size();
+            for (var dependency : graph.dependencies()) {
+                edges += dependency.dependsOn().size();
+            }
             files.add(bytes);
+        }
+        if ("corpus".equals(workload) && (components != 162 || dependencies != 183 || edges != 308)) {
+            throw new IllegalStateException("Unexpected corpus graph totals");
         }
         if (files.size() != ("verifier".equals(workload) ? 1 : 21)) {
             throw new IllegalStateException("Unexpected file count for " + workload);
@@ -89,6 +105,20 @@ public class Readers {
     public void jackson(Blackhole results) throws IOException {
         for (byte[] bytes : files) {
             results.consume(JacksonProjection.read(bytes));
+        }
+    }
+
+    @Benchmark
+    public void graphJjson(Blackhole results) {
+        for (byte[] bytes : files) {
+            results.consume(GraphReader.read(bytes));
+        }
+    }
+
+    @Benchmark
+    public void graphJackson(Blackhole results) throws IOException {
+        for (byte[] bytes : files) {
+            results.consume(JacksonGraph.read(bytes));
         }
     }
 
