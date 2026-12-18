@@ -16,9 +16,15 @@
 package de.grobmeier.jjson.codegen;
 
 import de.grobmeier.jjson.stream.JsonCursor;
+import de.grobmeier.jjson.stream.JsonReadException;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.StringJoiner;
 import javax.tools.ToolProvider;
 import org.junit.Rule;
 import org.junit.Test;
@@ -42,6 +48,10 @@ public class SchemaCompilerTest {
                 """);
         String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
         assertEquals(source, ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        compile(source);
+    }
+
+    private Path compile(String source) throws Exception {
         Path file = temporary.newFile("Reader.java").toPath();
         Files.writeString(file, source);
         Path runtime = Path.of(JsonCursor.class.getProtectionDomain().getCodeSource().getLocation().toURI());
@@ -50,6 +60,7 @@ public class SchemaCompilerTest {
                 "--release", "17", "-cp", runtime.toString(), "-d", classes.toString(), file.toString());
         assertEquals(0, compileResult);
         assertTrue(Files.isRegularFile(classes.resolve("example/generated/Reader.class")));
+        return classes;
     }
 
     @Test
@@ -71,6 +82,69 @@ public class SchemaCompilerTest {
         Path valid = schema("{\"title\":\"Example\",\"type\":\"object\"}");
         assertThrows(IllegalArgumentException.class, () -> SchemaCompiler.compile(valid, "../example", "Reader"));
         assertThrows(IllegalArgumentException.class, () -> SchemaCompiler.compile(valid, "example", "class"));
+    }
+
+    @Test
+    public void checksKeysAndMasksAcrossWordBoundaries() throws Exception {
+        var fields = new StringJoiner(",");
+        for (int i = 1; i <= 65; i++) {
+            fields.add("\"v" + i + "\":{\"type\":\"integer\"}");
+        }
+        Path input = schema("""
+                {"title":"Wide","type":"object","required":["v1","v31","v32","v64","v65"],
+                 "properties":{%s,"nested":{"title":"Nested","type":"object",
+                 "properties":{"v1":{"type":"boolean"}}}}}
+                """.formatted(fields));
+        Path classes = compile(ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
+            var read = loader.loadClass("example.generated.Reader").getMethod("read", byte[].class);
+            String prefix = "{\"v64\":64,\"v31\":31,\"v32\":32,\"v1\":1,\"nested\":{\"v1\":true}";
+            Object value = read.invoke(null, (prefix + ",\"v65\":65}").getBytes(StandardCharsets.UTF_8));
+            for (int i : new int[] {1, 31, 32, 64, 65}) {
+                assertEquals((long) i, value.getClass().getMethod("v" + i).invoke(value));
+            }
+            var missing = assertThrows(InvocationTargetException.class,
+                    () -> read.invoke(null, (prefix + "}").getBytes(StandardCharsets.UTF_8)));
+            assertTrue(missing.getCause() instanceof JsonReadException);
+            assertTrue(missing.getCause().getMessage().contains("Missing required member v65"));
+            var repeated = assertThrows(InvocationTargetException.class,
+                    () -> read.invoke(null, (prefix + ",\"v65\":65,\"v65\":66}").getBytes(StandardCharsets.UTF_8)));
+            assertTrue(repeated.getCause() instanceof JsonReadException);
+            assertTrue(repeated.getCause().getMessage().contains("Duplicate projected member"));
+        }
+    }
+
+    @Test
+    public void enforcesRecordWidthPerObject() throws Exception {
+        var fields = new StringJoiner(",");
+        for (int i = 0; i < 254; i++) {
+            fields.add("\"property" + i + "\":{\"type\":\"string\"}");
+        }
+        String contract = """
+                {"title":"Example","type":"object","properties":{%s}}
+                """;
+        var compiled = SchemaCompiler.compile(schema(contract.formatted(fields)), "example.generated", "Reader");
+        compile(ReaderSource.emit(compiled));
+        fields.add("\"extra\":{\"type\":\"boolean\"}");
+        rejected(contract.formatted(fields), "254 components");
+    }
+
+    @Test
+    public void rejectsAmbiguousNamesAndUnsupportedShapes() throws Exception {
+        rejected("""
+                {"title":"Example","type":"object","properties":{
+                  "bom-ref":{"type":"string","x-java-name":"bomRef"},"bomRef":{"type":"boolean"}}}
+                """, "reuses Java component");
+        rejected("""
+                {"title":"Example","type":"object","properties":{"a":{"type":"string","x-java-name":"class"}}}
+                """, "Java identifier");
+        rejected("""
+                {"title":"Example","type":"object","properties":{
+                  "items":{"type":"array","items":{"type":"array","items":{"type":"integer"}}}}}
+                """, "arrays of arrays");
+        rejected("""
+                {"title":"Example","type":"object","properties":{"price":{"type":"number","minimum":0}}}
+                """, "unsupported keyword");
     }
 
     private void rejected(String json, String expected) throws Exception {
