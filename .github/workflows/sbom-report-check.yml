@@ -1,0 +1,59 @@
+name: Check SBOM report artifacts
+
+on:
+  push:
+    branches: [feature/sbom-report-ci-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check-report:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [complete, xml, json]
+    env:
+      REPORT_CASE: ${{ matrix.case }}
+    steps:
+      - name: Check out JJSON
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out SBOM Verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # 7.0.1
+        with:
+          repository: grobmeier/sbom-verifier
+          ref: c474667d6b5df928946fc52861e2e1c8ea77b01d
+          path: sbom-verifier-source
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # 6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install SBOM Verifier from source
+        working-directory: sbom-verifier-source
+        run: mvn -B -ntp -DskipTests -Dinvoker.skip=true install
+
+      - name: Set up Java 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # 6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check the JJSON report
+        run: python3 scripts/check-sbom-report.py "$REPORT_CASE"
+
+      - name: Upload the verification report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # 7.0.2
+        with:
+          name: jjson-verification-report-${{ matrix.case }}
+          path: jjson-codegen-maven-plugin/target/sbom-verifier-report.json
+          if-no-files-found: error
+          retention-days: 7
