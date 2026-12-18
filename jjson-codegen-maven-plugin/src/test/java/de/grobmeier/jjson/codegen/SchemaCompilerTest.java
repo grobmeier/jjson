@@ -16,6 +16,7 @@
 package de.grobmeier.jjson.codegen;
 
 import de.grobmeier.jjson.stream.JsonCursor;
+import de.grobmeier.jjson.stream.JsonField;
 import de.grobmeier.jjson.stream.JsonReadException;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -132,6 +133,27 @@ public class SchemaCompilerTest {
     }
 
     @Test
+    public void tracksPresenceAcrossMaskBoundaries() throws Exception {
+        var fields = new StringJoiner(",");
+        for (int i = 1; i <= 66; i++) {
+            fields.add("\"v" + i + "\":{\"type\":[\"integer\",\"null\"],\"x-java-presence\":true}");
+        }
+        Path input = schema("""
+                {"title":"JsonField","type":"object","properties":{%s}}
+                """.formatted(fields));
+        Path classes = compile(ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
+            var read = loader.loadClass("example.generated.Reader").getMethod("read", byte[].class);
+            Object value = read.invoke(null, "{\"v2\":2,\"v64\":null,\"v65\":0}".getBytes(StandardCharsets.UTF_8));
+            var type = value.getClass();
+            assertEquals(new JsonField<>(false, null), type.getMethod("v1").invoke(value));
+            assertEquals(new JsonField<>(true, null), type.getMethod("v64").invoke(value));
+            assertEquals(new JsonField<>(true, 0L), type.getMethod("v65").invoke(value));
+            assertEquals(new JsonField<>(false, null), type.getMethod("v66").invoke(value));
+        }
+    }
+
+    @Test
     public void enforcesRecordWidthPerObject() throws Exception {
         var fields = new StringJoiner(",");
         for (int i = 0; i < 254; i++) {
@@ -170,6 +192,22 @@ public class SchemaCompilerTest {
         rejected("""
                 {"type":"array","items":{"type":"array","items":{"type":"boolean"}}}
                 """, "arrays of arrays");
+    }
+
+    @Test
+    public void rejectsInvalidPresenceFlags() throws Exception {
+        rejected("""
+                {"type":"object","title":"Example","x-java-presence":false}
+                """, "x-java-presence");
+        rejected("""
+                {"type":"array","items":{"type":"string","x-java-presence":true}}
+                """, "x-java-presence");
+        for (String flag : new String[] {"null", "1", "\"true\""}) {
+            rejected("""
+                    {"type":"object","title":"Example","properties":{
+                      "name":{"type":"string","x-java-presence":%s}}}
+                    """.formatted(flag), "$.name.x-java-presence must be a boolean");
+        }
     }
 
     @Test

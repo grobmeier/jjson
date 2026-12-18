@@ -49,7 +49,7 @@ final class SchemaCompiler {
         }
     }
 
-    record Property(int index, String javaName, Value value) {}
+    record Property(int index, String javaName, Value value, boolean trackPresence) {}
     record Shape(String name, Map<String, Property> properties, List<String> required, boolean allowExtra) {}
     record Contract(String packageName, String readerName, Value root, Map<String, Shape> objects) {}
 
@@ -188,10 +188,14 @@ final class SchemaCompiler {
             var definition = new LinkedHashMap<>(object(entry.getValue(), path));
             String alias = javaName(definition.getOrDefault("x-java-name", property), path, false);
             definition.remove("x-java-name");
+            if (!(definition.getOrDefault("x-java-presence", false) instanceof Boolean trackPresence)) {
+                throw new IllegalArgumentException(path + ".x-java-presence must be a boolean");
+            }
+            definition.remove("x-java-presence");
             if (!javaNames.add(alias)) {
                 throw new IllegalArgumentException(path + " reuses Java component " + alias);
             }
-            fields.put(property, new Property(fields.size(), alias, compileValue(definition, path)));
+            fields.put(property, new Property(fields.size(), alias, compileValue(definition, path), trackPresence));
         }
         objects.put(name, new Shape(name, fields, required, allowExtra));
         return new Value(Kind.OBJECT, name, nullable, null, null, null, null);
