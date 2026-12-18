@@ -165,6 +165,49 @@ public class GeneratedReadersTest {
         }
     }
 
+    @Test
+    public void preservesScalarTypesAndDecimalScaleWhenCheckingChoices() {
+        var result = SettingsReader.read(bytes("""
+                {"label":"ok","order-state":"caf\\u00e9","currency":"EUR","version":1e0,
+                 "amount":1.000,"verified":true,"codes":[null,1.0,9223372036854775807],
+                 "modes":[true,false],"tax":[0.200]}
+                """));
+        assertEquals("café", result.state());
+        assertEquals("a\"b", settings("\"order-state\":\"a\\\"b\"").state());
+        assertEquals(Long.valueOf(1), result.version());
+        assertEquals(new BigDecimal("1.000"), result.amount());
+        assertEquals(new BigDecimal("0.1234567890123456789"),
+                settings("\"amount\":0.1234567890123456789").amount());
+        assertEquals(Boolean.TRUE, result.verified());
+        assertNull(result.codes().get(0));
+        assertEquals(Long.valueOf(Long.MAX_VALUE), result.codes().get(2));
+        assertEquals(List.of(new BigDecimal("0.200")), result.tax());
+        assertEquals(Long.valueOf(Long.MIN_VALUE), settings("\"limit\":-9223372036854775808").limit());
+        assertNull(settings("\"limit\":null").limit());
+        assertEquals(new BigDecimal("1.500"), settings("\"ratio\":1.500").ratio());
+        assertNull(settings("\"reserved\":null").reserved());
+        assertNull(settings("\"order-state\":null").state());
+        assertNull(settings("\"notes\":null").currency());
+    }
+
+    @Test
+    public void identifiesFailedScalarRulesAtTheValue() {
+        diagnostic("\"order-state\": \"Paid\"", "\"Paid\"", "ENUM", "/order-state");
+        diagnostic("\"amount\":1.000000000000000001", "1.000000000000000001", "ENUM", "/amount");
+        diagnostic("\"amount\":-1", "-1", "MINIMUM", "/amount");
+        diagnostic("\"currency\":null", "null", "CONST", "/currency");
+        diagnostic("\"ratio\":null", "null", "CONST", "/ratio");
+        diagnostic("\"version\":3", "3", "CONST", "/version");
+        diagnostic("\"version\":null", "null", "TYPE", "/version");
+        diagnostic("\"verified\":false", "false", "CONST", "/verified");
+        diagnostic("\"reserved\":\"set\"", "\"set\"", "CONST", "/reserved");
+        diagnostic("\"codes\":[null, 42]", "42", "ENUM", "/codes/1");
+        diagnostic("\"modes\":[false,null]", "null", "ENUM", "/modes/1");
+        diagnostic("\"tax\":[0.2, 0.21]", "0.21", "CONST", "/tax/1");
+        var failure = assertThrows(JsonReadException.class, () -> settings("\"currency\":\"private\""));
+        assertFalse(failure.getMessage().contains("private"));
+    }
+
     private static SettingsReader.Settings settings(String property) {
         return SettingsReader.read(bytes("{\"label\":\"ok\"," + property + "}"));
     }
