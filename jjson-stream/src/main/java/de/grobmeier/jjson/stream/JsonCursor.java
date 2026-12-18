@@ -44,14 +44,23 @@ public abstract class JsonCursor {
     static final int MAX_DEPTH = 128;
 
     private final byte[] source;
-    private final byte[] closing = new byte[MAX_DEPTH];
+    private final JsonReadLimits limits;
+    private final byte[] closing;
+    private final int[] skippedItems;
     private int position;
     private int textStart;
     private int textEnd;
     private boolean textIsAscii;
 
     protected JsonCursor(byte[] source) {
+        this(source, JsonReadLimits.DEFAULT);
+    }
+
+    protected JsonCursor(byte[] source, JsonReadLimits limits) {
         this.source = Objects.requireNonNull(source, "source");
+        this.limits = Objects.requireNonNull(limits, "limits");
+        closing = new byte[limits.maxDepth()];
+        skippedItems = limits.maxArrayItems() == Integer.MAX_VALUE ? null : new int[limits.maxDepth()];
     }
 
     protected static <T> List<T> copyNullableItems(List<T> values) {
@@ -85,10 +94,14 @@ public abstract class JsonCursor {
     }
 
     protected final String readString() {
+        return readString(limits.maxStringLength());
+    }
+
+    private String readString(int maxLength) {
         if (!take('"')) {
             throw typeError("string", "Expected a string");
         }
-        return decodeString(scanQuoted());
+        return decodeString(scanQuoted(maxLength));
     }
 
     protected final boolean takeNull() {
@@ -101,7 +114,7 @@ public abstract class JsonCursor {
     }
 
     protected final void checkDepth(int ancestors) {
-        if (ancestors >= MAX_DEPTH) {
+        if (ancestors >= limits.maxDepth()) {
             whitespace();
             throw failure(Code.DEPTH, "Maximum JSON nesting depth exceeded", position);
         }
@@ -151,13 +164,9 @@ public abstract class JsonCursor {
     }
 
     protected final String readSizedString(int min, int max) {
-        String value = readString();
-        int length = value.codePointCount(0, value.length());
-        if (length < min) {
+        String value = readString(Math.min(max, limits.maxStringLength()));
+        if (min > 0 && value.codePointCount(0, value.length()) < min) {
             throw failure(Code.MIN_LENGTH, "Minimum string length not met", textStart - 1);
-        }
-        if (length > max) {
-            throw failure(Code.MAX_LENGTH, "Maximum string length exceeded", textStart - 1);
         }
         return value;
     }
@@ -173,6 +182,10 @@ public abstract class JsonCursor {
 
     protected final JsonReadException constMismatch(int offset) {
         return failure(Code.CONST, "Value differs from the required constant", offset);
+    }
+
+    protected final int arrayLimit(int schemaMax) {
+        return Math.min(schemaMax, limits.maxArrayItems());
     }
 
     protected final JsonReadException tooFewItems() {
@@ -257,10 +270,10 @@ public abstract class JsonCursor {
 
     protected final boolean scanString() {
         expect('"');
-        return scanQuoted();
+        return scanQuoted(limits.maxStringLength());
     }
 
-    private boolean scanQuoted() {
+    private boolean scanQuoted(int maxLength) {
         textStart = position;
         boolean escaped = false;
         textIsAscii = true;
@@ -279,6 +292,11 @@ public abstract class JsonCursor {
             int value = source[position++] & 0xff;
             if (value == '"') {
                 textEnd = position - 1;
+                // The encoded byte count is an upper bound on the decoded length.
+                if (textEnd - textStart > maxLength
+                        && ((textIsAscii && !escaped) || exceedsCodePoints(maxLength))) {
+                    throw failure(Code.MAX_LENGTH, "Maximum string length exceeded", textStart - 1);
+                }
                 return escaped;
             }
             if (value == '\\') {
@@ -302,6 +320,35 @@ public abstract class JsonCursor {
             }
         }
         throw error("Unterminated string");
+    }
+
+    // scanQuoted already validated the UTF-8 bytes and escape sequences.
+    // Count only when the byte length cannot establish that the text fits.
+    private boolean exceedsCodePoints(int remaining) {
+        boolean highSurrogate = false;
+        for (int i = textStart; i < textEnd; i++) {
+            int value = source[i] & 0xff;
+            if ((value & 0xc0) == 0x80) {
+                continue;
+            }
+            if (value == '\\' && source[++i] == 'u') {
+                int unit = 0;
+                for (int digit = 0; digit < 4; digit++) {
+                    unit = (unit << 4) | Character.digit(source[++i], 16);
+                }
+                if (highSurrogate && Character.isLowSurrogate((char) unit)) {
+                    highSurrogate = false;
+                    continue;
+                }
+                highSurrogate = Character.isHighSurrogate((char) unit);
+            } else {
+                highSurrogate = false;
+            }
+            if (--remaining < 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static long zeroBytes(long bytes) {
@@ -371,14 +418,16 @@ public abstract class JsonCursor {
             whitespace();
             int value = peek();
             if (value == '{' || value == '[') {
-                if (ancestors + levels >= MAX_DEPTH) {
-                    throw failure(Code.DEPTH, "Maximum JSON nesting depth exceeded", position);
-                }
+                checkDepth(ancestors + levels);
                 position++;
                 int close = value == '{' ? '}' : ']';
                 if (!take(close)) {
-                    closing[levels++] = (byte) close;
-                    prepareMember(close);
+                    closing[levels] = (byte) close;
+                    if (skippedItems != null) {
+                        skippedItems[levels] = 0;
+                    }
+                    prepareMember(close, levels);
+                    levels++;
                     continue;
                 }
             } else {
@@ -397,7 +446,7 @@ public abstract class JsonCursor {
                 if (separator == close) {
                     levels--;
                 } else if (separator == ',') {
-                    prepareMember(close);
+                    prepareMember(close, levels - 1);
                     break;
                 } else {
                     throw failure(Code.SYNTAX, "Expected a container separator", position - 1);
@@ -409,10 +458,12 @@ public abstract class JsonCursor {
         }
     }
 
-    private void prepareMember(int close) {
+    private void prepareMember(int close, int level) {
         if (close == '}') {
             scanString();
             expect(':');
+        } else if (skippedItems != null && skippedItems[level]++ >= limits.maxArrayItems()) {
+            throw tooManyItems();
         }
     }
 

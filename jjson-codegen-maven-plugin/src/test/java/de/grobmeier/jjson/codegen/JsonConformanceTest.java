@@ -20,6 +20,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
 import de.grobmeier.jjson.stream.JsonCursor;
 import de.grobmeier.jjson.stream.JsonReadException;
+import de.grobmeier.jjson.stream.JsonReadLimits;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -38,6 +39,10 @@ public class JsonConformanceTest {
     private static final class Cursor extends JsonCursor {
         Cursor(byte[] bytes) {
             super(bytes);
+        }
+
+        Cursor(byte[] bytes, int maxLength) {
+            super(bytes, new JsonReadLimits(1, maxLength, 0));
         }
 
         void document() {
@@ -121,6 +126,16 @@ public class JsonConformanceTest {
                 byte[] bytes = out.toByteArray();
                 assertEquals(expected, new Cursor(bytes).string());
                 new Cursor(bytes).document();
+                int count = expected.codePointCount(0, expected.length());
+                assertEquals(expected, new Cursor(bytes, count).string());
+                new Cursor(bytes, count).document();
+                if (count > 0) {
+                    var selected = assertThrows(JsonReadException.class, new Cursor(bytes, count - 1)::string);
+                    var skipped = assertThrows(JsonReadException.class, new Cursor(bytes, count - 1)::document);
+                    assertEquals(JsonReadException.Code.MAX_LENGTH, selected.getCode());
+                    assertEquals(selected.getCode(), skipped.getCode());
+                    assertEquals(0, skipped.getByteOffset());
+                }
             }
         }
     }

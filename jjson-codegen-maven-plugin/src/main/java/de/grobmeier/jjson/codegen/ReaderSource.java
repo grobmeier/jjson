@@ -115,12 +115,16 @@ final class ReaderSource {
                 public final class %s extends JsonCursor {
                 %s
 
-                    private %s(byte[] source) {
-                        super(source);
+                    private %s(byte[] source, de.grobmeier.jjson.stream.JsonReadLimits limits) {
+                        super(source, limits);
                     }
 
                     public static %s read(byte[] utf8) {
-                        var reader = new %s(utf8);
+                        return read(utf8, de.grobmeier.jjson.stream.JsonReadLimits.DEFAULT);
+                    }
+
+                    public static %s read(byte[] utf8, de.grobmeier.jjson.stream.JsonReadLimits limits) {
+                        var reader = new %s(utf8, limits);
                         var document = %s;
                         reader.finish();
                         return document;
@@ -129,7 +133,7 @@ final class ReaderSource {
                 %s
                 }
                 """.formatted(GENERATED_HEADER, contract.packageName(), name, bounds + "\n" + records,
-                        name, root.javaType(), name, rootCall, readers);
+                        name, root.javaType(), root.javaType(), name, rootCall, readers);
     }
 
     private static String literal(String text) {
@@ -391,14 +395,11 @@ final class ReaderSource {
         // Property lists are copied in record constructors, including for direct Java callers.
         String result = root ? copyList(array, "values") : "values";
         String empty = "return List.of();";
-        String upper = "";
+        int upper = size == null ? Integer.MAX_VALUE : size.max();
         String lower = "";
         if (size != null && size.min() > 0) {
             empty = "throw tooFewItems();";
             lower = "if (values.size() < " + size.min() + ") { throw tooFewItems(); }";
-        }
-        if (size != null && size.max() < Integer.MAX_VALUE) {
-            upper = "if (values.size() >= " + size.max() + ") { throw tooManyItems(); }";
         }
         return """
                     private List<%s> %s(int depth) {
@@ -408,8 +409,11 @@ final class ReaderSource {
                             %s
                         }
                         var values = new ArrayList<%s>();
+                        int maxItems = arrayLimit(%d);
                         do {
-                            %s
+                            if (values.size() >= maxItems) {
+                                throw tooManyItems();
+                            }
                             values.add(%s);
                         } while (take(','));
                         expect(']');
