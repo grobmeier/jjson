@@ -15,7 +15,7 @@
  */
 package de.grobmeier.jjson;
 
-
+import de.grobmeier.jjson.internal.JsonStrings;
 
 public class JSONString implements JSONValue {
     private StringBuffer buffer = new StringBuffer();
@@ -36,10 +36,8 @@ public class JSONString implements JSONValue {
     }
 
     public String toJSON() {
-        StringBuffer result = new StringBuffer();
-        result.append("\"");
-        result.append(buffer);
-        result.append("\"");
+        StringBuilder result = new StringBuilder();
+        JsonStrings.appendQuoted(result, buffer.toString(), false);
         return result.toString();
     }
 

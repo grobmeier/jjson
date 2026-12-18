@@ -15,6 +15,7 @@
  */
 package de.grobmeier.jjson;
 
+import de.grobmeier.jjson.internal.JsonStrings;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -46,15 +47,14 @@ public class JSONObject implements JSONValue {
     }
 
     public String toJSON() {
-        StringBuffer buffer = new StringBuffer();
+        StringBuilder buffer = new StringBuilder();
         buffer.append("{");
         Set<String> keys = object.keySet();
         Iterator<String> it = keys.iterator();
         while(it.hasNext()) {
             String key = (String)it.next();
-            buffer.append("\"");
-            buffer.append(key);
-            buffer.append("\":");
+            JsonStrings.appendQuoted(buffer, String.valueOf(key), false);
+            buffer.append(':');
             buffer.append(object.get(key).toJSON());
             if(it.hasNext()) {
                 buffer.append(",");
