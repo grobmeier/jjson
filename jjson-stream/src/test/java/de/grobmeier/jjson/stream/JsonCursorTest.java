@@ -60,7 +60,7 @@ public class JsonCursorTest {
             escaped.finish();
             var control = new Cursor("\"" + prefix + "\tmore text\"");
             var failure = assertThrows(JsonReadException.class, control::readString);
-            assertEquals(prefix.length() + 2, failure.getByteOffset());
+            assertEquals(prefix.length() + 1, failure.getByteOffset());
         }
     }
 
@@ -71,6 +71,22 @@ public class JsonCursorTest {
         cursor.finish();
         var malformed = new Cursor("{\"unused\":[true,]}");
         assertThrows(JsonReadException.class, () -> malformed.skipValue(0));
+    }
+
+    @Test
+    public void locatesSyntaxErrorsInSkippedValues() {
+        String input = "{\n\"a\":[1,{\"k\\u002fy\":\"x\\q\"}]}";
+        var cursor = new Cursor(input);
+        var failure = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+        assertEquals(JsonReadException.Code.SYNTAX, failure.getCode());
+        assertEquals("/a/1/k~1y", failure.getPointer());
+        assertEquals(input.indexOf('q'), failure.getByteOffset());
+        assertEquals(2, failure.getLine());
+        assertEquals(input.indexOf('q') - 1, failure.getColumn());
+        var incomplete = new Cursor("[1,");
+        var end = assertThrows(JsonReadException.class, () -> incomplete.skipValue(0));
+        assertEquals(3, end.getByteOffset());
+        assertEquals("/1", end.getPointer());
     }
 
     @Test
@@ -122,6 +138,10 @@ public class JsonCursorTest {
             var restored = (JsonReadException) input.readObject();
             assertEquals(failure.getMessage(), restored.getMessage());
             assertEquals(failure.getByteOffset(), restored.getByteOffset());
+            assertEquals(failure.getCode(), restored.getCode());
+            assertEquals(failure.getPointer(), restored.getPointer());
+            assertEquals(failure.getLine(), restored.getLine());
+            assertEquals(failure.getColumn(), restored.getColumn());
         }
         assertEquals(5715992594638811658L, ObjectStreamClass.lookup(JsonReadException.class).getSerialVersionUID());
     }

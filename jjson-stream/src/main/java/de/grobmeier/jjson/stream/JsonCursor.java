@@ -15,6 +15,7 @@
  */
 package de.grobmeier.jjson.stream;
 
+import de.grobmeier.jjson.stream.JsonReadException.Code;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
@@ -38,7 +39,7 @@ public abstract class JsonCursor {
     private static final long BYTE_QUOTES = 0x2222222222222222L;
     private static final long BYTE_BACKSLASHES = 0x5c5c5c5c5c5c5c5cL;
 
-    private static final int MAX_DEPTH = 128;
+    static final int MAX_DEPTH = 128;
 
     private final byte[] source;
     private final byte[] closing = new byte[MAX_DEPTH];
@@ -63,8 +64,17 @@ public abstract class JsonCursor {
         return textStart < textEnd ? source[textStart] & 0xff : -1;
     }
 
+    static String keyAt(byte[] source, int start) {
+        JsonCursor key = new JsonCursor(source) {};
+        key.position = start;
+        return key.readString();
+    }
+
     protected final String readString() {
-        return decodeString(scanString());
+        if (!take('"')) {
+            throw typeError("string", "Expected a string");
+        }
+        return decodeString(scanQuoted());
     }
 
     protected final boolean takeNull() {
@@ -78,7 +88,8 @@ public abstract class JsonCursor {
 
     protected final void checkDepth(int ancestors) {
         if (ancestors >= MAX_DEPTH) {
-            throw error("Maximum JSON nesting depth exceeded");
+            whitespace();
+            throw failure(Code.DEPTH, "Maximum JSON nesting depth exceeded", position);
         }
     }
 
@@ -92,7 +103,7 @@ public abstract class JsonCursor {
     protected final int mark(int seen, int field) {
         int flag = 1 << field;
         if ((seen & flag) != 0) {
-            throw error("Duplicate projected member");
+            throw memberError(Code.DUPLICATE, "Duplicate projected member");
         }
         return seen | flag;
     }
@@ -100,7 +111,7 @@ public abstract class JsonCursor {
     protected final long mark(long seen, int bit) {
         long flag = 1L << bit;
         if ((seen & flag) != 0) {
-            throw error("Duplicate projected member");
+            throw memberError(Code.DUPLICATE, "Duplicate projected member");
         }
         return seen | flag;
     }
@@ -122,11 +133,31 @@ public abstract class JsonCursor {
     }
 
     protected final String readLimitedString(int limit, String field) {
+        return readSizedString(0, limit);
+    }
+
+    protected final String readSizedString(int min, int max) {
         String value = readString();
-        if (value.length() > limit && value.codePointCount(0, value.length()) > limit) {
-            throw error("Maximum string length exceeded for " + field);
+        int length = value.codePointCount(0, value.length());
+        if (length < min) {
+            throw failure(Code.MIN_LENGTH, "Minimum string length not met", textStart - 1);
+        }
+        if (length > max) {
+            throw failure(Code.MAX_LENGTH, "Maximum string length exceeded", textStart - 1);
         }
         return value;
+    }
+
+    protected final JsonReadException tooFewItems() {
+        return failure(Code.MIN_ITEMS, "Minimum array length not met", position - 1);
+    }
+
+    protected final JsonReadException tooManyItems() {
+        whitespace();
+        if (peek() < 0 || peek() == ']') {
+            return error("Expected an array item");
+        }
+        return failure(Code.MAX_ITEMS, "Maximum array length exceeded", position);
     }
 
     protected final boolean readBoolean() {
@@ -139,30 +170,70 @@ public abstract class JsonCursor {
             literal("false");
             return false;
         }
-        throw error("Expected a boolean");
+        throw typeError("boolean", "Expected a boolean");
     }
 
     protected final BigDecimal readDecimal() {
         whitespace();
+        return decimal("number");
+    }
+
+    private BigDecimal decimal(String expected) {
         int start = position;
+        int first = peek();
+        if (first != '-' && (first < '0' || first > '9')) {
+            throw typeError(expected, "Expected a JSON digit");
+        }
         number();
         try {
             return new BigDecimal(new String(source, start, position - start, StandardCharsets.US_ASCII));
         } catch (NumberFormatException failure) {
-            throw error("Number exceeds the supported decimal range");
+            throw failure(Code.DECIMAL_RANGE, "Number exceeds the supported decimal range", start);
         }
     }
 
     protected final long readInteger() {
+        return readInteger(null, false, null, false);
+    }
+
+    protected final BigDecimal readDecimal(BigDecimal lower, boolean excludeLower,
+            BigDecimal upper, boolean excludeUpper) {
+        whitespace();
+        int start = position;
+        BigDecimal value = decimal("number");
+        checkBounds(value, start, lower, excludeLower, upper, excludeUpper);
+        return value;
+    }
+
+    protected final long readInteger(BigDecimal lower, boolean excludeLower, BigDecimal upper, boolean excludeUpper) {
+        whitespace();
+        int start = position;
+        BigDecimal value = decimal("integer");
         try {
-            return readDecimal().longValueExact();
+            long result = value.longValueExact();
+            checkBounds(value, start, lower, excludeLower, upper, excludeUpper);
+            return result;
         } catch (ArithmeticException failure) {
-            throw error("Expected a signed 64-bit integer");
+            throw failure(Code.INTEGER_RANGE, "Expected a signed 64-bit integer", start);
+        }
+    }
+
+    private void checkBounds(BigDecimal value, int start, BigDecimal lower, boolean excludeLower,
+            BigDecimal upper, boolean excludeUpper) {
+        if (lower != null && value.compareTo(lower) < (excludeLower ? 1 : 0)) {
+            throw failure(excludeLower ? Code.EXCLUSIVE_MINIMUM : Code.MINIMUM, "Number below the lower bound", start);
+        }
+        if (upper != null && value.compareTo(upper) > (excludeUpper ? -1 : 0)) {
+            throw failure(excludeUpper ? Code.EXCLUSIVE_MAXIMUM : Code.MAXIMUM, "Number above the upper bound", start);
         }
     }
 
     protected final boolean scanString() {
         expect('"');
+        return scanQuoted();
+    }
+
+    private boolean scanQuoted() {
         textStart = position;
         boolean escaped = false;
         textIsAscii = true;
@@ -190,14 +261,14 @@ public abstract class JsonCursor {
                     case 'u' -> {
                         for (int i = 0; i < 4; i++) {
                             if (Character.digit(next(), 16) < 0) {
-                                throw error("Invalid Unicode escape");
+                                throw failure(Code.SYNTAX, "Invalid Unicode escape", position - 1);
                             }
                         }
                     }
-                    default -> throw error("Invalid string escape");
+                    default -> throw failure(Code.SYNTAX, "Invalid string escape", position - 1);
                 }
             } else if (value < 0x20) {
-                throw error("Unescaped control character in string");
+                throw failure(Code.SYNTAX, "Unescaped control character in string", position - 1);
             } else if (value >= 0x80) {
                 textIsAscii = false;
                 validateUtf8(value);
@@ -212,11 +283,14 @@ public abstract class JsonCursor {
     }
 
     private void validateUtf8(int first) {
+        if (first < 0xc2 || first > 0xf4) {
+            throw failure(Code.SYNTAX, "Invalid UTF-8 in string", position - 1);
+        }
         int second = next();
-        if (first < 0xc2 || first > 0xf4 || second < 0x80 || second > 0xbf
+        if (second < 0x80 || second > 0xbf
                 || (first == 0xe0 && second < 0xa0) || (first == 0xed && second > 0x9f)
                 || (first == 0xf0 && second < 0x90) || (first == 0xf4 && second > 0x8f)) {
-            throw error("Invalid UTF-8 in string");
+            throw failure(Code.SYNTAX, "Invalid UTF-8 in string", position - 1);
         }
         if (first >= 0xe0) {
             continuation();
@@ -229,7 +303,7 @@ public abstract class JsonCursor {
     private void continuation() {
         int value = next();
         if (value < 0x80 || value > 0xbf) {
-            throw error("Invalid UTF-8 continuation byte");
+            throw failure(Code.SYNTAX, "Invalid UTF-8 continuation byte", position - 1);
         }
     }
 
@@ -270,10 +344,10 @@ public abstract class JsonCursor {
             whitespace();
             int value = peek();
             if (value == '{' || value == '[') {
-                position++;
                 if (ancestors + levels >= MAX_DEPTH) {
-                    throw error("Maximum JSON nesting depth exceeded");
+                    throw failure(Code.DEPTH, "Maximum JSON nesting depth exceeded", position);
                 }
+                position++;
                 int close = value == '{' ? '}' : ']';
                 if (!take(close)) {
                     closing[levels++] = (byte) close;
@@ -299,7 +373,7 @@ public abstract class JsonCursor {
                     prepareMember(close);
                     break;
                 } else {
-                    throw error("Expected a container separator");
+                    throw failure(Code.SYNTAX, "Expected a container separator", position - 1);
                 }
             }
             if (levels == 0) {
@@ -351,6 +425,9 @@ public abstract class JsonCursor {
 
     protected final void expect(int ch) {
         if (!take(ch)) {
+            if (ch == '{' || ch == '[') {
+                throw typeError(ch == '{' ? "object" : "array", "Expected " + (char) ch);
+            }
             throw error("Expected " + (char) ch);
         }
     }
@@ -399,6 +476,40 @@ public abstract class JsonCursor {
     }
 
     protected final JsonReadException error(String message) {
-        return new JsonReadException(message, position);
+        return failure(Code.SYNTAX, message, position);
+    }
+
+    private JsonReadException failure(Code code, String message, int offset) {
+        return new JsonReadException(message, code, source, offset, null, null, null);
+    }
+
+    private JsonReadException typeError(String expected, String message) {
+        String actual = switch (peek()) {
+            case '"' -> "string";
+            case 't', 'f' -> "boolean";
+            case 'n' -> "null";
+            case '{' -> "object";
+            case '[' -> "array";
+            case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> "number";
+            default -> null;
+        };
+        return actual == null ? error(message)
+                : new JsonReadException(message, Code.TYPE, source, position, null, expected, actual);
+    }
+
+    private JsonReadException memberError(Code code, String message) {
+        if (textStart == 0) {
+            return failure(code, message, position);
+        }
+        return new JsonReadException(message, code, source, textStart - 1, decodeString(true), null, null);
+    }
+
+    protected final JsonReadException unexpectedMember() {
+        return memberError(Code.ADDITIONAL_PROPERTY, "Unexpected member");
+    }
+
+    protected final JsonReadException missingMember(String name) {
+        return new JsonReadException("Missing required member " + name, Code.REQUIRED,
+                source, position - 1, name, null, null);
     }
 }
