@@ -11,12 +11,56 @@ returns an immutable `Map<String, T>` in input order. An array returns an
 immutable `List<T>`.
 A permitted null root returns Java null. The reader keeps the input byte
 array for the duration of the read and checks JSON syntax in skipped fields.
-The nesting limit is 128 containers. A root object or array counts as one.
+The default nesting limit is 128 containers. A root object or array counts as one.
 
 Generated record constructors copy maps, including maps inside lists.
 If a map permits null values, `map.containsKey(key)` tells you whether
 the input included the key. A missing key and an explicit null both
 return null from `map.get(key)`.
+
+## Per-read limits
+
+Regenerate your reader with the matching plugin to use the two-argument
+`read` method. Existing binaries can still call `read(bytes)` with the
+original defaults.
+
+```java
+import de.grobmeier.jjson.stream.JsonReadLimits;
+import example.generated.InventoryReader;
+
+// Inside a method that receives UTF-8 bytes
+var limits = new JsonReadLimits(16, 4096, 500);
+var inventory = InventoryReader.read(bytes, limits);
+```
+
+The example permits 16 levels of nesting, 4,096 decoded Unicode code
+points per string and 500 entries per array. The immutable limits apply
+only to this call. You can reuse the same limits for other readers.
+
+| Constructor argument | Accepted range | Default | Error code |
+| --- | --- | --- | --- |
+| `maxDepth` | 1 through 128 | 128 | `DEPTH` |
+| `maxStringLength` | 0 through `Integer.MAX_VALUE` | `Integer.MAX_VALUE` | `MAX_LENGTH` |
+| `maxArrayItems` | 0 through `Integer.MAX_VALUE` | `Integer.MAX_VALUE` | `MAX_ITEMS` |
+
+An invalid argument raises `IllegalArgumentException` when you construct
+the limits. Calling `read(bytes)` is equivalent to passing `JsonReadLimits.DEFAULT`.
+The stricter of the schema bound and the per-read limit applies.
+
+- Each open record, map or array counts as one level.
+- String limits cover keys and values, including skipped text. A Unicode
+  escape and its literal character count equally. A surrogate pair counts
+  as one code point. The reader checks length before it creates a Java string.
+- Each array has its own item count. Null counts as one entry. The reader
+  checks the count before it reads the next item, even in a skipped array.
+
+A limit violation raises `JsonReadException`. The byte offset identifies
+the opening container, opening quote or first excess item. For an oversized
+key, the pointer identifies the enclosing object and omits the key.
+
+These limits leave total input bytes, object member counts and numeric
+token lengths unrestricted. To cap the document size, enforce a byte
+limit before buffering the input.
 
 ## Property presence
 

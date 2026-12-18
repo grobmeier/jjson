@@ -256,7 +256,10 @@ keywords, and unresolved references. Each record can declare up to 254
 components. Each record tracks its own required and duplicate members.
 
 The reader checks syntax in skipped fields and rejects duplicate projected
-members. The nesting limit is 128 containers. Reader failures raise
+members. The default nesting limit is 128 containers. Pass
+[per-read limits](../jjson-stream/README.md#per-read-limits) to
+`read(bytes, limits)` to restrict depth, string length and array size.
+These limits also cover skipped values. Reader failures raise
 `JsonReadException`. Use `getByteOffset()` for the zero-based UTF-8 byte offset.
 
 ## Example
@@ -264,8 +267,9 @@ members. The nesting limit is 128 containers. Reader failures raise
 The [consumer build](src/it/projection/pom.xml) generates readers for a
 CycloneDX identity projection, settings, a patch document, root arrays
 and maps. From the repository root, install the two modules and run the
-consumer checks. The script uses the current reactor version for both modules. The checks include a reader rename
-and new package on an incremental build.
+consumer checks. The script uses the current reactor version for both
+modules. The checks cover [per-read limits](src/it/projection/src/test/java/example/ReadLimitsTest.java)
+and a reader rename with a new package on an incremental build.
 
 ```sh
 mvn -pl jjson-codegen-maven-plugin,jjson-stream -am -Dgpg.skip=true -Dmaven.javadoc.skip=true install

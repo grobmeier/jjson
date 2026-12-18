@@ -37,7 +37,9 @@ building an object model for them.
 
 In this checkout, generated readers return records, immutable lists or
 [typed maps](jjson-codegen-maven-plugin/README.md#dynamic-maps).
-Each root type can allow null. For update documents,
+Each root type can allow null. Use [per-read limits](jjson-stream/README.md#per-read-limits)
+to restrict nesting, string length and array size, including skipped values.
+For update documents,
 [track individual properties](jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
 to distinguish an omitted property from an explicit null.
 
