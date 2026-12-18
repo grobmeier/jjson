@@ -165,6 +165,14 @@ public class SchemaCompilerTest {
     }
 
     @Test
+    public void rejectsUnsupportedRoots() throws Exception {
+        rejected("{\"type\":\"integer\"}", "root type");
+        rejected("""
+                {"type":"array","items":{"type":"array","items":{"type":"boolean"}}}
+                """, "arrays of arrays");
+    }
+
+    @Test
     public void rejectsInvalidBoundsAtGenerationTime() throws Exception {
         String template = """
                 {"title":"Doc","type":"object","properties":{"field":{%s}}}

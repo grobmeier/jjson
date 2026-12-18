@@ -54,11 +54,9 @@ final class ReaderSource {
                 Value value = property.value();
                 parameters.add(value.javaType() + " " + name);
                 if (value.kind() == Kind.ARRAY) {
-                    String copy = value.item().nullable()
-                            ? "JsonCursor.copyNullableItems(" + name + ")"
-                            : "List.copyOf(" + name + ")";
-                    copies.add("            " + name + " = " + name + " == null ? null : " + copy + ";");
-                    readers.add(array(shape, property).indent(4).stripTrailing());
+                    copies.add("            " + name + " = " + name + " == null ? null : "
+                            + copyList(value, name) + ";");
+                    readers.add(array(arrayName(shape, property), value, false).indent(4).stripTrailing());
                 }
             });
             String declaration = "    public record " + shape.name() + "(" + parameters + ")";
@@ -71,7 +69,13 @@ final class ReaderSource {
             readers.add(object(shape));
         }
         Value root = contract.root();
-        String rootCall = "reader.read" + root.javaType() + "(0)";
+        String rootCall;
+        if (root.kind() == Kind.ARRAY) {
+            readers.add(array("arrayRoot", root, true).indent(4).stripTrailing());
+            rootCall = "reader.arrayRoot(0)";
+        } else {
+            rootCall = "reader.read" + root.javaType() + "(0)";
+        }
         if (root.nullable()) {
             rootCall = "reader.takeNull() ? null : " + rootCall;
         }
@@ -309,9 +313,15 @@ final class ReaderSource {
         return "array" + shape.name() + "_" + property.index();
     }
 
-    private String array(Shape shape, Property property) {
-        Value item = property.value().item();
-        var size = property.value().size();
+    private static String copyList(Value array, String expression) {
+        return (array.item().nullable() ? "JsonCursor.copyNullableItems(" : "List.copyOf(") + expression + ")";
+    }
+
+    private String array(String method, Value array, boolean root) {
+        Value item = array.item();
+        var size = array.size();
+        // Property lists are copied in record constructors, including for direct Java callers.
+        String result = root ? copyList(array, "values") : "values";
         String empty = "return List.of();";
         String upper = "";
         String lower = "";
@@ -336,8 +346,8 @@ final class ReaderSource {
                         } while (take(','));
                         expect(']');
                         %s
-                        return values;
-                    }""".formatted(item.javaType(), arrayName(shape, property), empty, item.javaType(),
-                            upper, read(item, null), lower);
+                        return %s;
+                    }""".formatted(item.javaType(), method, empty, item.javaType(),
+                            upper, read(item, null), lower, result);
     }
 }

@@ -82,8 +82,8 @@ final class SchemaCompiler {
 
     private Contract compileRoot(Map<String, Object> schema, String packageName) {
         Value root = compileValue(schema, "$");
-        if (root.kind() != Kind.OBJECT) {
-            throw new IllegalArgumentException("The root type must be object");
+        if (root.kind() != Kind.OBJECT && root.kind() != Kind.ARRAY) {
+            throw new IllegalArgumentException("The root type must be object or array");
         }
         for (String name : definitions.keySet()) {
             compileReference(LOCAL_REFERENCE + name, "$defs");
