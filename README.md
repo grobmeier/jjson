@@ -37,7 +37,7 @@ building an object model for them.
 
 See the [plugin guide](jjson-codegen-maven-plugin/README.md) for the contract
 subset, Maven configuration, and CycloneDX example. The
-[runtime guide](jjson-stream/README.md) describes reader failures and byte offsets.
+[runtime guide](jjson-stream/README.md) describes error codes, JSON Pointers and source locations.
 
 ## Reader benchmarks
 

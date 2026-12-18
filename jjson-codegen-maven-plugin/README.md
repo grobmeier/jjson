@@ -56,7 +56,7 @@ reject other fields. Non-recursive local `$defs` references can name objects.
 
 | Contract type | Java component | Rules |
 | --- | --- | --- |
-| `string` | `String` | `maxLength` counts Unicode code points. |
+| `string` | `String` | `minLength` and `maxLength` count decoded Unicode code points. |
 | `boolean` | `Boolean` | The input must be a JSON boolean. |
 | `integer` | `Long` | The value must be integral and fit in a signed 64-bit integer. |
 | `number` | `BigDecimal` | The reader converts the JSON decimal directly, without rounding through a double. |
@@ -68,6 +68,41 @@ scalar items and arrays can be nullable. An optional field that is absent
 also returns Java null. A required nullable field must appear in the input.
 For integers, `1.0` and `1e2` are valid. Fractional values and overflow raise
 `JsonReadException`. The Java `BigDecimal` range applies to decimal numbers.
+
+## Bounds
+
+Use a local contract such as this one to validate the selected values while reading.
+
+```json
+{
+  "title": "Product",
+  "type": "object",
+  "required": ["id", "name"],
+  "properties": {
+    "id": {"type": "integer", "minimum": 1},
+    "name": {"type": "string", "minLength": 1, "maxLength": 120},
+    "tags": {
+      "type": "array", "maxItems": 20,
+      "items": {"type": "string", "minLength": 1}
+    }
+  }
+}
+```
+
+- Set `minimum` and `maximum` to include the endpoints. Use numeric
+  `exclusiveMinimum` and `exclusiveMaximum` to exclude them. Integer and
+  decimal properties and items use exact comparisons.
+- Use `minItems` and `maxItems` to bound the number of array entries.
+  A permitted null item counts as one entry. The reader rejects an excess
+  item before reading its value.
+- Use non-negative Java integers for lengths and item counts. The plugin
+  rejects invalid or contradictory bounds when it generates a reader.
+
+Bounds apply to present, non-null values. Use `required` for presence.
+With this contract, an empty second tag raises `MIN_LENGTH` at `/tags/1`.
+See [reader errors](../jjson-stream/README.md#reader-errors) for the API.
+
+## Property names
 
 Use a Java identifier as the JSON property name or specify the JJSON
 extension `x-java-name`. The extension changes only the record component
