@@ -112,7 +112,7 @@
                 <plugin>
                     <groupId>de.grobmeier</groupId>
                     <artifactId>sbom-verifier-maven-plugin</artifactId>
-                    <version>0.4.0</version>
+                    <version>0.5.0</version>
                     <executions>
                         <execution>
                             <id>check-sbom</id>
@@ -120,6 +120,7 @@
                             <goals><goal>check</goal></goals>
                             <configuration>
                                 <requireSbom>true</requireSbom>
+                                <writeReport>true</writeReport>
                                 <rules>
                                     <completeness />
                                 </rules>

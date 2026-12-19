@@ -42,7 +42,7 @@ jobs:
       - name: Test generated readers in a consumer build
         run: bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
 
-      - name: Upload SBOMs
+      - name: Upload SBOMs and verification reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -50,10 +50,13 @@ jobs:
           path: |
             jjson/target/bom.xml
             jjson/target/bom.json
+            jjson/target/sbom-verifier-report.json
             jjson-stream/target/bom.xml
             jjson-stream/target/bom.json
+            jjson-stream/target/sbom-verifier-report.json
             jjson-codegen-maven-plugin/target/bom.xml
             jjson-codegen-maven-plugin/target/bom.json
+            jjson-codegen-maven-plugin/target/sbom-verifier-report.json
           if-no-files-found: error
           retention-days: 14
 
