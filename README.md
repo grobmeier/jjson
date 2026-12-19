@@ -14,9 +14,19 @@ This software was originally developed for
 - [jjson-codegen-maven-plugin](jjson-codegen-maven-plugin/README.md) generates
   typed Java readers from local JSON contracts.
 
+[Installation](https://grobmeier.solutions/jjson/install/) ·
+[Core examples](https://grobmeier.solutions/jjson/usage/) ·
+[Generated readers](https://grobmeier.solutions/jjson/generated-readers/)
+
 ## Maven Coordinates
 
-Core library:
+The core uses a separate version from the parent, runtime and plugin.
+For the published core `0.2.0`, use version `11` of both `jjson-stream`
+and `jjson-codegen-maven-plugin` if you also generate readers.
+The plugin and runtime inherit the parent version. When building locally,
+use the version from the root POM for both modules.
+
+Add the core dependency to use the JSON model and annotation mapper.
 
 ```xml
 <dependency>

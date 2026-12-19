@@ -27,56 +27,10 @@
     <packaging>jar</packaging>
     <version>0.2.1-SNAPSHOT</version>
     <name>jjson</name>
-    <description>
-        JJSON is a pure Java lib dealing with JSON. It does not need dependencies and is easy to use.
-    </description>
-    <url>http://code.grobmeier.de/jjson</url>
-    <organization>
-        <name>Christian Grobmeier Software</name>
-        <url>https://www.grobmeier.de</url>
-    </organization>
-    <issueManagement>
-        <system>GitHub</system>
-        <url>https://github.com/grobmeier/jjson/issues</url>
-    </issueManagement>
-    <scm>
-        <url>https://github.com/grobmeier/jjson</url>
-        <connection>scm:git:git://github.com/grobmeier/jjson.git</connection>
-        <developerConnection>scm:git:git@github.com:grobmeier/jjson.git</developerConnection>
-        <tag>jjson-0.1.5</tag>
-    </scm>
-
-    <mailingLists>
-        <mailingList>
-            <name>JJSON-Dev</name>
-            <post>jjson-dev@googlegroups.com</post>
-            <archive>http://groups.google.com/group/jjson-dev</archive>
-        </mailingList>
-    </mailingLists>
-    <licenses>
-        <license>
-            <name>Apache License 2.0</name>
-            <url>http://www.apache.org/licenses/LICENSE-2.0.txt</url>
-        </license>
-    </licenses>
-	
-    <developers>
-        <developer>
-            <id>grobmeier</id>
-            <name>Christian Grobmeier</name>
-            <organization>Christian Grobmeier</organization>
-            <organizationUrl>https://www.grobmeier.de/</organizationUrl>
-            <email>grobmeier@gmail.com</email>
-            <url>https://www.grobmeier.de/</url>
-            <roles>
-                <role>Developer</role>
-            </roles>
-        </developer>
-    </developers>
+    <description>JSON object model and annotation binding for Java 8 and later.</description>
     <contributors>
         <contributor>
             <name>Hugh Reid</name>
-            <url>http://code.google.com/u/reid.hugh/</url>
         </contributor>
         <contributor>
             <name>Aleksej Turko</name>
