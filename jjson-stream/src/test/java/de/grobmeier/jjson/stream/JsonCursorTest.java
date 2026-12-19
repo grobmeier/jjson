@@ -20,6 +20,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.ObjectStreamClass;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import org.junit.Test;
 
@@ -44,6 +45,26 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void stopsAtTheFirstSpecialByteInEachWord() {
+        for (int offset = 0; offset < Long.BYTES; offset++) {
+            String prefix = "#]a".repeat(8) + "b".repeat(offset);
+            for (String text : new String[] {"", "é", "漢", "😀", "😀é"}) {
+                var cursor = new Cursor("\"" + prefix + text + "\",\"next field\"");
+                assertEquals(prefix + text, cursor.readString());
+                cursor.expect(',');
+                assertEquals("next field", cursor.readString());
+                cursor.finish();
+            }
+            var escaped = new Cursor("\"" + prefix + "\\u00e9\\t\\\"more text\"");
+            assertEquals(prefix + "é\t\"more text", escaped.readString());
+            escaped.finish();
+            var control = new Cursor("\"" + prefix + "\tmore text\"");
+            var failure = assertThrows(JsonReadException.class, control::readString);
+            assertEquals(prefix.length() + 2, failure.getByteOffset());
+        }
+    }
+
+    @Test
     public void validatesSyntaxWhileSkippingValues() {
         var cursor = new Cursor("{\"unused\":[-1.25e+2,true,null,{},[\"café\"]]}");
         cursor.skipValue(0);
@@ -58,6 +79,34 @@ public class JsonCursorTest {
         assertEquals("é", cursor.readString());
         var failure = assertThrows(JsonReadException.class, cursor::finish);
         assertEquals(4, failure.getByteOffset());
+    }
+
+    @Test
+    public void readsProjectedScalarsWithoutRounding() {
+        var cursor = new Cursor("[ true, false, 1.00e2, 0.1234567890123456789 ]");
+        cursor.expect('[');
+        assertEquals(true, cursor.readBoolean());
+        cursor.expect(',');
+        assertEquals(false, cursor.readBoolean());
+        cursor.expect(',');
+        assertEquals(100L, cursor.readInteger());
+        cursor.expect(',');
+        assertEquals(new BigDecimal("0.1234567890123456789"), cursor.readDecimal());
+        cursor.expect(']');
+        cursor.finish();
+        assertThrows(JsonReadException.class, () -> new Cursor("1.01").readInteger());
+        assertThrows(JsonReadException.class, () -> new Cursor("9223372036854775808").readInteger());
+        assertThrows(JsonReadException.class, () -> new Cursor("0").readBoolean());
+    }
+
+    @Test
+    public void detectsDuplicatesInBothMaskWidths() {
+        var cursor = new Cursor("");
+        assertEquals(4, cursor.mark(0, 2));
+        long seen = cursor.mark(0L, 63);
+        assertEquals(Long.MIN_VALUE, seen);
+        assertThrows(JsonReadException.class, () -> cursor.mark(seen, 63));
+        assertEquals(Long.MIN_VALUE + 1, cursor.mark(seen, 0));
     }
 
     @Test

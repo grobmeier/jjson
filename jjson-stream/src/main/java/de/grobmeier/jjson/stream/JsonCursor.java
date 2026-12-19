@@ -17,8 +17,12 @@ package de.grobmeier.jjson.stream;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.math.BigDecimal;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -27,7 +31,7 @@ import java.util.Objects;
  */
 public abstract class JsonCursor {
     private static final VarHandle ASCII_WORD = MethodHandles.byteArrayViewVarHandle(
-            long[].class, ByteOrder.nativeOrder());
+            long[].class, ByteOrder.LITTLE_ENDIAN);
     private static final long BYTE_HIGH_BITS = 0x8080808080808080L;
     private static final long BYTE_LOW_BITS = 0x0101010101010101L;
     private static final long BYTE_TOP_THREE_BITS = 0xe0e0e0e0e0e0e0e0L;
@@ -45,6 +49,14 @@ public abstract class JsonCursor {
 
     protected JsonCursor(byte[] source) {
         this.source = Objects.requireNonNull(source, "source");
+    }
+
+    protected static <T> List<T> copyNullableItems(List<T> values) {
+        return Collections.unmodifiableList(new ArrayList<>(values));
+    }
+
+    protected final boolean isAsciiString() {
+        return textIsAscii;
     }
 
     protected final int firstNameByte() {
@@ -85,6 +97,14 @@ public abstract class JsonCursor {
         return seen | flag;
     }
 
+    protected final long mark(long seen, int bit) {
+        long flag = 1L << bit;
+        if ((seen & flag) != 0) {
+            throw error("Duplicate projected member");
+        }
+        return seen | flag;
+    }
+
     protected final boolean matches(String field) {
         if (textEnd - textStart != field.length()) {
             return false;
@@ -101,57 +121,94 @@ public abstract class JsonCursor {
         return takeNull() ? null : readString();
     }
 
+    protected final String readLimitedString(int limit, String field) {
+        String value = readString();
+        if (value.length() > limit && value.codePointCount(0, value.length()) > limit) {
+            throw error("Maximum string length exceeded for " + field);
+        }
+        return value;
+    }
+
+    protected final boolean readBoolean() {
+        whitespace();
+        if (peek() == 't') {
+            literal("true");
+            return true;
+        }
+        if (peek() == 'f') {
+            literal("false");
+            return false;
+        }
+        throw error("Expected a boolean");
+    }
+
+    protected final BigDecimal readDecimal() {
+        whitespace();
+        int start = position;
+        number();
+        try {
+            return new BigDecimal(new String(source, start, position - start, StandardCharsets.US_ASCII));
+        } catch (NumberFormatException failure) {
+            throw error("Number exceeds the supported decimal range");
+        }
+    }
+
+    protected final long readInteger() {
+        try {
+            return readDecimal().longValueExact();
+        } catch (ArithmeticException failure) {
+            throw error("Expected a signed 64-bit integer");
+        }
+    }
+
     protected final boolean scanString() {
         expect('"');
         textStart = position;
         boolean escaped = false;
         textIsAscii = true;
         while (position < source.length) {
-            int end = position + Math.min(Long.BYTES, source.length - position);
-            if (end - position == Long.BYTES && isPlainAscii((long) ASCII_WORD.get(source, position))) {
-                position = end;
-                continue;
-            }
-            do {
-                int value = source[position++] & 0xff;
-                if (value == '"') {
-                    textEnd = position - 1;
-                    return escaped;
+            if (position <= source.length - Long.BYTES) {
+                long bytes = (long) ASCII_WORD.get(source, position);
+                long special = (bytes & BYTE_HIGH_BITS) | zeroBytes(bytes & BYTE_TOP_THREE_BITS)
+                        | zeroBytes(bytes ^ BYTE_QUOTES) | zeroBytes(bytes ^ BYTE_BACKSLASHES);
+                if (special == 0) {
+                    position += Long.BYTES;
+                    continue;
                 }
-                if (value == '\\') {
-                    escaped = true;
-                    switch (next()) {
-                        case '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> { }
-                        case 'u' -> {
-                            for (int i = 0; i < 4; i++) {
-                                if (Character.digit(next(), 16) < 0) {
-                                    throw error("Invalid Unicode escape");
-                                }
+                // Little-endian order maps the first special byte to the lowest set bit.
+                position += Long.numberOfTrailingZeros(special) / Byte.SIZE;
+            }
+            int value = source[position++] & 0xff;
+            if (value == '"') {
+                textEnd = position - 1;
+                return escaped;
+            }
+            if (value == '\\') {
+                escaped = true;
+                switch (next()) {
+                    case '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> { }
+                    case 'u' -> {
+                        for (int i = 0; i < 4; i++) {
+                            if (Character.digit(next(), 16) < 0) {
+                                throw error("Invalid Unicode escape");
                             }
                         }
-                        default -> throw error("Invalid string escape");
                     }
-                } else if (value < 0x20) {
-                    throw error("Unescaped control character in string");
-                } else if (value >= 0x80) {
-                    textIsAscii = false;
-                    validateUtf8(value);
+                    default -> throw error("Invalid string escape");
                 }
-            } while (position < end);
+            } else if (value < 0x20) {
+                throw error("Unescaped control character in string");
+            } else if (value >= 0x80) {
+                textIsAscii = false;
+                validateUtf8(value);
+            }
         }
         throw error("Unterminated string");
     }
 
-    private static boolean isPlainAscii(long bytes) {
-        // Leave control bytes, non-ASCII bytes, quotes, and escapes to the scalar loop.
-        return (bytes & BYTE_HIGH_BITS) == 0
-                && !hasZeroByte(bytes & BYTE_TOP_THREE_BITS)
-                && !hasZeroByte(bytes ^ BYTE_QUOTES)
-                && !hasZeroByte(bytes ^ BYTE_BACKSLASHES);
-    }
-
-    private static boolean hasZeroByte(long bytes) {
-        return ((bytes - BYTE_LOW_BITS) & ~bytes & BYTE_HIGH_BITS) != 0;
+    private static long zeroBytes(long bytes) {
+        // A borrow can flag a later byte. Only the first matching byte is used.
+        return (bytes - BYTE_LOW_BITS) & ~bytes & BYTE_HIGH_BITS;
     }
 
     private void validateUtf8(int first) {

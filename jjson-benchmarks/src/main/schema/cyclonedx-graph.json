@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Graph",
+  "type": "object",
+  "required": ["version", "metadata", "dependencies"],
+  "properties": {
+    "version": {"type": "integer"},
+    "metadata": {
+      "title": "Metadata",
+      "type": "object",
+      "required": ["component"],
+      "properties": {
+        "component": {"$ref": "#/$defs/Component"}
+      }
+    },
+    "components": {"type": "array", "items": {"$ref": "#/$defs/Component"}},
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "title": "Dependency",
+        "type": "object",
+        "required": ["ref", "dependsOn"],
+        "properties": {
+          "ref": {"type": "string"},
+          "dependsOn": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Component": {
+      "title": "Component",
+      "type": "object",
+      "required": ["bom-ref", "name"],
+      "properties": {
+        "bom-ref": {"type": "string", "x-java-name": "bomRef"},
+        "group": {"type": "string"},
+        "name": {"type": "string"},
+        "version": {"type": "string"},
+        "purl": {"type": "string"}
+      }
+    }
+  }
+}

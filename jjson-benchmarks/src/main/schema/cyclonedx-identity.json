@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bom",
+  "type": "object",
+  "required": [
+    "bomFormat",
+    "specVersion",
+    "metadata"
+  ],
+  "properties": {
+    "bomFormat": {
+      "type": "string"
+    },
+    "specVersion": {
+      "type": "string"
+    },
+    "metadata": {
+      "title": "Metadata",
+      "type": "object",
+      "required": [
+        "component"
+      ],
+      "properties": {
+        "component": {
+          "$ref": "#/$defs/Identity"
+        }
+      }
+    },
+    "components": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/Identity"
+      }
+    }
+  },
+  "$defs": {
+    "Identity": {
+      "title": "Identity",
+      "type": "object",
+      "properties": {
+        "purl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

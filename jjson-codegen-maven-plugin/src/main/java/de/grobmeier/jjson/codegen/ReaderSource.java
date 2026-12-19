@@ -17,11 +17,10 @@ package de.grobmeier.jjson.codegen;
 
 import de.grobmeier.jjson.codegen.SchemaCompiler.Contract;
 import de.grobmeier.jjson.codegen.SchemaCompiler.Kind;
+import de.grobmeier.jjson.codegen.SchemaCompiler.Property;
 import de.grobmeier.jjson.codegen.SchemaCompiler.Shape;
 import de.grobmeier.jjson.codegen.SchemaCompiler.Value;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.StringJoiner;
 
 final class ReaderSource {
@@ -40,14 +39,22 @@ final class ReaderSource {
     private String emit() {
         var records = new StringJoiner("\n");
         var readers = new StringJoiner("\n\n");
-        readers.add(fields());
         for (Shape shape : contract.objects().values()) {
             var parameters = new StringJoiner(", ");
             var copies = new StringJoiner("\n");
-            shape.properties().forEach((name, value) -> {
+            if (!shape.properties().isEmpty() || shape.allowExtra()) {
+                readers.add(fields(shape));
+            }
+            shape.properties().forEach((key, property) -> {
+                String name = property.javaName();
+                Value value = property.value();
                 parameters.add(value.javaType() + " " + name);
                 if (value.kind() == Kind.ARRAY) {
-                    copies.add("            " + name + " = " + name + " == null ? null : List.copyOf(" + name + ");");
+                    String copy = value.item().nullable()
+                            ? "JsonCursor.copyNullableItems(" + name + ")"
+                            : "List.copyOf(" + name + ")";
+                    copies.add("            " + name + " = " + name + " == null ? null : " + copy + ";");
+                    readers.add(array(shape, key, property).indent(4).stripTrailing());
                 }
             });
             String declaration = "    public record " + shape.name() + "(" + parameters + ")";
@@ -58,9 +65,6 @@ final class ReaderSource {
                         + copies + "\n        }\n    }");
             }
             readers.add(object(shape));
-        }
-        for (Value array : contract.arrays().values()) {
-            readers.add(array(array));
         }
         String name = contract.readerName();
         String root = contract.root();
@@ -91,26 +95,45 @@ final class ReaderSource {
                 """.formatted(GENERATED_HEADER, contract.packageName(), name, records, name, root, name, root, readers);
     }
 
-    private String fields() {
-        var escapedCases = new StringJoiner("\n");
-        var groups = new LinkedHashMap<Character, ArrayList<Map.Entry<String, Integer>>>();
-        for (var field : contract.members().entrySet()) {
-            escapedCases.add("                case \"" + field.getKey() + "\" -> " + field.getValue() + ";");
-            groups.computeIfAbsent(field.getKey().charAt(0), key -> new ArrayList<>()).add(field);
-        }
-        var asciiCases = new StringJoiner("\n");
-        groups.forEach((first, entries) -> {
-            var cases = new StringBuilder("                case '").append(first).append("' -> ");
-            for (var entry : entries) {
-                cases.append("matches(\"").append(entry.getKey()).append("\") ? ").append(entry.getValue()).append(" : ");
+    private static String literal(String text) {
+        var result = new StringBuilder("\"");
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '"' || ch == '\\' || ch < 32 || ch == 127) {
+                result.append("\\%03o".formatted((int) ch));
+            } else if (ch > 127) {
+                result.append("\\u%04x".formatted((int) ch));
+            } else {
+                result.append(ch);
             }
-            asciiCases.add(cases.append("-1;"));
+        }
+        return result.append('"').toString();
+    }
+
+    private static String fields(Shape shape) {
+        var decodedCases = new StringJoiner("\n");
+        var groups = new LinkedHashMap<Integer, StringBuilder>();
+        shape.properties().forEach((key, property) -> {
+            String name = literal(key);
+            decodedCases.add("                case " + name + " -> " + property.index() + ";");
+            if (!key.isEmpty() && key.chars().allMatch(ch -> ch < 128)) {
+                groups.computeIfAbsent((int) key.charAt(0), k -> new StringBuilder())
+                        .append("matches(").append(name).append(") ? ").append(property.index()).append(" : ");
+            }
         });
+        var asciiCases = new StringJoiner("\n");
+        groups.forEach((first, cases) ->
+                asciiCases.add("                case " + first + " -> " + cases + "-1;"));
+        String decode = shape.properties().containsKey("") ? "escaped || firstNameByte() < 0" : "escaped";
+        if (shape.properties().keySet().stream().anyMatch(key -> key.chars().anyMatch(ch -> ch >= 128))) {
+            decode += " || !isAsciiString()";
+        }
         return """
-                    private int readField() {
+                    private int field%s() {
+                        boolean escaped = scanString();
                         int field;
-                        if (scanString()) {
-                            field = switch (decodeString(true)) {
+                        if (%s) {
+                            field = switch (decodeString(escaped)) {
                 %s
                                 default -> -1;
                             };
@@ -122,10 +145,10 @@ final class ReaderSource {
                         }
                         expect(':');
                         return field;
-                    }""".formatted(escapedCases, asciiCases);
+                    }""".formatted(shape.name(), decode, decodedCases, asciiCases);
     }
 
-    private String object(Shape shape) {
+    private static String object(Shape shape) {
         if (shape.properties().isEmpty() && !shape.allowExtra()) {
             return """
                         private %s read%s(int depth) {
@@ -135,35 +158,46 @@ final class ReaderSource {
                                 throw error("Unexpected member");
                             }
                             return new %s();
-                        }""".formatted(shape.name(), shape.name(), shape.name());
+                        }""".formatted(shape.name(), shape.name(), shape.name()).indent(4).stripTrailing();
         }
         var declarations = new StringJoiner("\n");
         var cases = new StringJoiner("\n");
         var arguments = new StringJoiner(", ");
         var required = new StringJoiner("\n");
-        shape.properties().forEach((name, value) -> {
-            String variable = "value_" + name;
-            declarations.add("        " + value.javaType() + " " + variable + " = null;");
+        for (int i = 0; i * Long.SIZE < shape.properties().size(); i++) {
+            declarations.add("        long seen" + i + " = 0L;");
+        }
+        shape.properties().forEach((name, property) -> {
+            String variable = "value_" + property.javaName();
+            declarations.add("        " + property.value().javaType() + " " + variable + " = null;");
             arguments.add(variable);
-            cases.add(fieldCase(name, value, variable));
+            int index = property.index();
+            String seen = "seen" + index / Long.SIZE;
+            String expression = read(property.value(), name, arrayName(shape, property));
+            cases.add("""
+                    case %d -> {
+                        %s = mark(%s, %d);
+                        %s = %s;
+                    }""".formatted(index, seen, seen, index % Long.SIZE, variable, expression)
+                    .indent(20).stripTrailing());
         });
         String extra = shape.allowExtra() ? "skipValue(depth + 1);" : "throw error(\"Unexpected member\");";
         for (String name : shape.required()) {
+            int index = shape.properties().get(name).index();
             required.add("""
-                            if ((seen & (1 << %d)) == 0) {
-                                throw error("Missing required member %s");
-                            }""".formatted(contract.members().get(name), name).indent(8).stripTrailing());
+                    if ((seen%d & (1L << %d)) == 0) {
+                        throw error(%s);
+                    }""".formatted(index / Long.SIZE, index % Long.SIZE, literal("Missing required member " + name))
+                    .indent(8).stripTrailing());
         }
         return """
                     private %s read%s(int depth) {
                         checkDepth(depth);
                 %s
-                        int seen = 0;
                         expect('{');
                         if (!take('}')) {
                             do {
-                                int field = readField();
-                                switch (field) {
+                                switch (field%s()) {
                 %s
                                     default -> %s
                                 }
@@ -172,47 +206,42 @@ final class ReaderSource {
                         }
                 %s
                         return new %s(%s);
-                    }""".formatted(shape.name(), shape.name(), declarations, cases, extra, required, shape.name(), arguments);
+                    }""".formatted(shape.name(), shape.name(), declarations, shape.name(), cases, extra, required,
+                            shape.name(), arguments);
     }
 
-    private String fieldCase(String name, Value value, String variable) {
-        String depth = value.kind() == Kind.STRING ? "" : "depth + 1";
-        var source = new StringBuilder("""
-                case %d -> {
-                    seen = mark(seen, field);
-                    %s = %s(%s);
-                """.formatted(contract.members().get(name), variable, value.readerMethod(), depth));
-        if (value.maxLength() != null) {
-            source.append("""
-                        if (%s != null && %s.length() > %d
-                                && %s.codePointCount(0, %s.length()) > %d) {
-                            throw error("Maximum string length exceeded for %s");
-                        }
-                    """.formatted(variable, variable, value.maxLength(), variable, variable, value.maxLength(), name));
-        }
-        return source.append("}").toString().indent(20).stripTrailing();
+    private static String read(Value value, String key, String arrayMethod) {
+        String call = switch (value.kind()) {
+            case STRING -> value.maxLength() == null ? "readString()"
+                    : "readLimitedString(" + value.maxLength() + ", " + literal(key) + ")";
+            case BOOLEAN -> "readBoolean()";
+            case INTEGER -> "readInteger()";
+            case NUMBER -> "readDecimal()";
+            case OBJECT -> "read" + value.javaType() + "(depth + 1)";
+            case ARRAY -> arrayMethod + "(depth + 1)";
+        };
+        return value.nullable() ? "takeNull() ? null : " + call : call;
     }
 
-    private static String array(Value array) {
-        String nullCheck = array.nullable() ? """
-                        if (takeNull()) {
-                            return null;
-                        }
-                """ : "";
-        String name = array.objectName();
+    private static String arrayName(Shape shape, Property property) {
+        return "array" + shape.name() + "_" + property.index();
+    }
+
+    private static String array(Shape shape, String key, Property property) {
+        Value item = property.value().item();
         return """
                     private List<%s> %s(int depth) {
-                %s        checkDepth(depth);
+                        checkDepth(depth);
                         expect('[');
                         if (take(']')) {
                             return List.of();
                         }
                         var values = new ArrayList<%s>();
                         do {
-                            values.add(read%s(depth + 1));
+                            values.add(%s);
                         } while (take(','));
                         expect(']');
                         return values;
-                    }""".formatted(name, array.readerMethod(), nullCheck, name, name);
+                    }""".formatted(item.javaType(), arrayName(shape, property), item.javaType(), read(item, key, null));
     }
 }

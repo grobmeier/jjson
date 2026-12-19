@@ -36,34 +36,21 @@ final class SchemaCompiler {
             "JsonCursor", "String", "Object", "Class", "Record", "List", "ArrayList", "Byte",
             "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
 
-    enum Kind { OBJECT, ARRAY, STRING }
+    enum Kind { OBJECT, ARRAY, STRING, BOOLEAN, INTEGER, NUMBER }
 
-    record Value(Kind kind, String objectName, boolean nullable, Integer maxLength) {
-        String javaType() {
-            return switch (kind) {
-                case STRING -> "String";
-                case ARRAY -> "List<" + objectName + ">";
-                case OBJECT -> objectName;
-            };
-        }
-
-        String readerMethod() {
-            return switch (kind) {
-                case STRING -> nullable ? "readStringOrNull" : "readString";
-                case ARRAY -> "read" + objectName + "Array" + (nullable ? "OrNull" : "");
-                case OBJECT -> "read" + objectName;
-            };
+    record Value(Kind kind, String javaType, boolean nullable, Integer maxLength, Value item) {
+        static Value simple(Kind kind, String type, boolean nullable) {
+            return new Value(kind, type, nullable, null, null);
         }
     }
 
-    record Shape(String name, Map<String, Value> properties, List<String> required, boolean allowExtra) {}
-    record Contract(String packageName, String readerName, String root, Map<String, Shape> objects,
-            Map<String, Value> arrays, Map<String, Integer> members) {}
+    record Property(int index, String javaName, Value value) {}
+    record Shape(String name, Map<String, Property> properties, List<String> required, boolean allowExtra) {}
+    record Contract(String packageName, String readerName, String root, Map<String, Shape> objects) {}
 
     private final Map<String, Object> definitions;
     private final String readerName;
     private final Map<String, Shape> objects = new LinkedHashMap<>();
-    private final Map<String, Value> arrays = new LinkedHashMap<>();
     private final Map<String, Value> references = new HashMap<>();
     private final Set<String> resolving = new HashSet<>();
 
@@ -97,20 +84,7 @@ final class SchemaCompiler {
             compileReference(LOCAL_REFERENCE + name, "$defs");
         }
 
-        var members = new LinkedHashMap<String, Integer>();
-        for (Shape shape : objects.values()) {
-            String method = "read" + shape.name();
-            if (arrays.containsKey(method)) {
-                throw new IllegalArgumentException("Schema creates duplicate reader method " + method);
-            }
-            for (String name : shape.properties().keySet()) {
-                members.putIfAbsent(name, members.size());
-            }
-        }
-        if (members.size() > 31) {
-            throw new IllegalArgumentException("The reader supports at most 31 distinct projected fields");
-        }
-        return new Contract(packageName, readerName, root.objectName(), objects, arrays, members);
+        return new Contract(packageName, readerName, root.javaType(), objects);
     }
 
     private Value compileReference(Object value, String location) {
@@ -154,18 +128,24 @@ final class SchemaCompiler {
         }
         if ("string".equals(type)) {
             validateKeywords(schema, location, "type", "maxLength");
-            return new Value(Kind.STRING, "", nullable, stringLimit(schema, location));
+            return new Value(Kind.STRING, "String", nullable, stringLimit(schema, location), null);
+        }
+        if ("boolean".equals(type) || "integer".equals(type) || "number".equals(type)) {
+            validateKeywords(schema, location, "type");
+            return switch ((String) type) {
+                case "boolean" -> Value.simple(Kind.BOOLEAN, "java.lang.Boolean", nullable);
+                case "integer" -> Value.simple(Kind.INTEGER, "java.lang.Long", nullable);
+                default -> Value.simple(Kind.NUMBER, "java.math.BigDecimal", nullable);
+            };
         }
         if ("array".equals(type)) {
             validateKeywords(schema, location, "type", "items");
             String itemLocation = location + ".items";
             Value item = compileValue(object(schema.get("items"), itemLocation), itemLocation);
-            if (item.kind() != Kind.OBJECT) {
-                throw new IllegalArgumentException(location + " supports only arrays of objects");
+            if (item.kind() == Kind.ARRAY) {
+                throw new IllegalArgumentException(location + " does not support arrays of arrays");
             }
-            Value array = new Value(Kind.ARRAY, item.objectName(), nullable, null);
-            arrays.putIfAbsent(array.readerMethod(), array);
-            return array;
+            return new Value(Kind.ARRAY, "List<" + item.javaType() + ">", nullable, null, item);
         }
         if ("object".equals(type) && !nullable) {
             return compileObject(schema, location);
@@ -186,15 +166,24 @@ final class SchemaCompiler {
         if (!(schema.getOrDefault("additionalProperties", true) instanceof Boolean allowExtra)) {
             throw new IllegalArgumentException(location + ".additionalProperties must be a boolean");
         }
-        var fields = new LinkedHashMap<String, Value>();
+        var fields = new LinkedHashMap<String, Property>();
+        var javaNames = new HashSet<String>();
+        if (properties.size() > 254) {
+            throw new IllegalArgumentException(location + " exceeds the Java record limit of 254 components");
+        }
         for (var entry : properties.entrySet()) {
             String property = entry.getKey();
             String path = location + "." + property;
-            javaName(property, path, false);
-            fields.put(property, compileValue(object(entry.getValue(), path), path));
+            var definition = new LinkedHashMap<>(object(entry.getValue(), path));
+            String alias = javaName(definition.getOrDefault("x-java-name", property), path, false);
+            definition.remove("x-java-name");
+            if (!javaNames.add(alias)) {
+                throw new IllegalArgumentException(path + " reuses Java component " + alias);
+            }
+            fields.put(property, new Property(fields.size(), alias, compileValue(definition, path)));
         }
         objects.put(name, new Shape(name, fields, required, allowExtra));
-        return new Value(Kind.OBJECT, name, false, null);
+        return Value.simple(Kind.OBJECT, name, false);
     }
 
     private static List<String> requiredNames(Object value, Map<String, Object> fields, String location) {
