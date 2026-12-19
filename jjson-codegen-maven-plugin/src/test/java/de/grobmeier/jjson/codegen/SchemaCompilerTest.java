@@ -16,6 +16,7 @@
 package de.grobmeier.jjson.codegen;
 
 import de.grobmeier.jjson.stream.JsonCursor;
+import de.grobmeier.jjson.stream.JsonField;
 import de.grobmeier.jjson.stream.JsonReadException;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -49,6 +50,23 @@ public class SchemaCompilerTest {
         String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
         assertEquals(source, ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
         compile(source);
+    }
+
+    @Test
+    public void readsNullableRootThroughLocalReference() throws Exception {
+        Path input = schema("""
+                {"$ref":"#/$defs/Item","$defs":{"Item":{
+                  "title":"Item","type":["object","null"],"required":["name"],
+                  "properties":{"name":{"type":"string"}}}}}
+                """);
+        Path classes = compile(ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
+            var read = loader.loadClass("example.generated.Reader").getMethod("read", byte[].class);
+            assertEquals(null, read.invoke(null, "null".getBytes(StandardCharsets.UTF_8)));
+            var missing = assertThrows(InvocationTargetException.class,
+                    () -> read.invoke(null, "{}".getBytes(StandardCharsets.UTF_8)));
+            assertEquals("/name", ((JsonReadException) missing.getCause()).getPointer());
+        }
     }
 
     private Path compile(String source) throws Exception {
@@ -115,6 +133,27 @@ public class SchemaCompilerTest {
     }
 
     @Test
+    public void tracksPresenceAcrossMaskBoundaries() throws Exception {
+        var fields = new StringJoiner(",");
+        for (int i = 1; i <= 66; i++) {
+            fields.add("\"v" + i + "\":{\"type\":[\"integer\",\"null\"],\"x-java-presence\":true}");
+        }
+        Path input = schema("""
+                {"title":"JsonField","type":"object","properties":{%s}}
+                """.formatted(fields));
+        Path classes = compile(ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
+            var read = loader.loadClass("example.generated.Reader").getMethod("read", byte[].class);
+            Object value = read.invoke(null, "{\"v2\":2,\"v64\":null,\"v65\":0}".getBytes(StandardCharsets.UTF_8));
+            var type = value.getClass();
+            assertEquals(new JsonField<>(false, null), type.getMethod("v1").invoke(value));
+            assertEquals(new JsonField<>(true, null), type.getMethod("v64").invoke(value));
+            assertEquals(new JsonField<>(true, 0L), type.getMethod("v65").invoke(value));
+            assertEquals(new JsonField<>(false, null), type.getMethod("v66").invoke(value));
+        }
+    }
+
+    @Test
     public void enforcesRecordWidthPerObject() throws Exception {
         var fields = new StringJoiner(",");
         for (int i = 0; i < 254; i++) {
@@ -143,8 +182,106 @@ public class SchemaCompilerTest {
                   "items":{"type":"array","items":{"type":"array","items":{"type":"integer"}}}}}
                 """, "arrays of arrays");
         rejected("""
-                {"title":"Example","type":"object","properties":{"price":{"type":"number","minimum":0}}}
+                {"title":"Example","type":"object","properties":{"price":{"type":"number","multipleOf":2}}}
                 """, "unsupported keyword");
+    }
+
+    @Test
+    public void rejectsUnsupportedRoots() throws Exception {
+        rejected("{\"type\":\"integer\"}", "root type");
+        rejected("""
+                {"type":"array","items":{"type":"array","items":{"type":"boolean"}}}
+                """, "arrays of arrays");
+    }
+
+    @Test
+    public void rejectsInvalidPresenceFlags() throws Exception {
+        rejected("""
+                {"type":"object","title":"Example","x-java-presence":false}
+                """, "x-java-presence");
+        rejected("""
+                {"type":"array","items":{"type":"string","x-java-presence":true}}
+                """, "x-java-presence");
+        for (String flag : new String[] {"null", "1", "\"true\""}) {
+            rejected("""
+                    {"type":"object","title":"Example","properties":{
+                      "name":{"type":"string","x-java-presence":%s}}}
+                    """.formatted(flag), "$.name.x-java-presence must be a boolean");
+        }
+    }
+
+    @Test
+    public void rejectsUnsupportedMapDeclarations() throws Exception {
+        String dictionary = """
+                {"type":"object","additionalProperties":%s}
+                """;
+        for (String item : new String[] {
+                "{\"type\":\"array\",\"items\":{\"type\":\"string\"}}",
+                "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"integer\"}}"}) {
+            rejected(dictionary.formatted(item), "$.additionalProperties must describe a scalar or record");
+        }
+        rejected(dictionary.formatted("{\"type\":\"string\",\"x-java-presence\":true}"), "x-java-presence");
+        rejected(dictionary.formatted("{\"type\":\"integer\",\"maximum\":\"3\"}"), "$.additionalProperties");
+        rejected(dictionary.formatted("null"), "additionalProperties");
+        rejected("""
+                {"type":"object","additionalProperties":{"type":"boolean"},"title":42}
+                """, "title must be a string");
+        rejected("""
+                {"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":{"type":"string"}}
+                """, "unsupported keyword 'properties'");
+        rejected("""
+                {"type":"object","required":["id"],"additionalProperties":{"type":"integer"}}
+                """, "unsupported keyword 'required'");
+        rejected("""
+                {"type":"object","additionalProperties":{"type":"integer"},"maxProperties":5}
+                """, "unsupported keyword 'maxProperties'");
+    }
+
+    @Test
+    public void rejectsInvalidBoundsAtGenerationTime() throws Exception {
+        String template = """
+                {"title":"Doc","type":"object","properties":{"field":{%s}}}
+                """;
+        for (String definition : new String[] {
+                "\"type\":\"string\",\"minLength\":-1",
+                "\"type\":\"string\",\"minLength\":3,\"maxLength\":2",
+                "\"type\":\"array\",\"items\":{\"type\":\"boolean\"},\"maxItems\":1.5",
+                "\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"minItems\":2,\"maxItems\":1",
+                "\"type\":\"number\",\"minimum\":\"0\"",
+                "\"type\":\"number\",\"minimum\":1,\"exclusiveMaximum\":1",
+                "\"type\":\"integer\",\"exclusiveMinimum\":1,\"exclusiveMaximum\":2",
+                "\"type\":\"integer\",\"minimum\":9223372036854775808",
+                "\"type\":\"boolean\",\"maximum\":1",
+                "\"type\":\"number\",\"minLength\":1"}) {
+            rejected(template.formatted(definition), "$.field");
+        }
+    }
+
+    @Test
+    public void rejectsInvalidScalarRestrictionsAtGenerationTime() throws Exception {
+        String template = """
+                {"title":"Doc","type":"object","properties":{"field":{%s}}}
+                """;
+        for (String definition : new String[] {
+                "\"type\":\"string\",\"enum\":[]",
+                "\"type\":\"string\",\"enum\":\"value\"",
+                "\"type\":\"string\",\"enum\":[\"a\",\"\\u0061\"]",
+                "\"type\":\"number\",\"enum\":[1.00,1e0]",
+                "\"type\":\"number\",\"enum\":[-0,0.000]",
+                "\"type\":\"integer\",\"enum\":[1.0,1]",
+                "\"type\":\"integer\",\"const\":1.2",
+                "\"type\":\"integer\",\"enum\":[9223372036854775808]",
+                "\"type\":\"boolean\",\"enum\":[true,1]",
+                "\"type\":\"boolean\",\"const\":null",
+                "\"type\":[\"boolean\",\"null\"],\"enum\":[null,null]",
+                "\"type\":\"string\",\"const\":\"other\",\"enum\":[\"only\"]",
+                "\"type\":\"string\",\"minLength\":2,\"const\":\"😀\"",
+                "\"type\":\"number\",\"minimum\":1,\"enum\":[0,-1]",
+                "\"type\":\"integer\",\"exclusiveMaximum\":1,\"const\":1",
+                "\"type\":\"array\",\"items\":{\"type\":\"string\"},\"enum\":[[]]",
+                "\"type\":\"object\",\"title\":\"Part\",\"const\":{}"}) {
+            rejected(template.formatted(definition), "$.field");
+        }
     }
 
     private void rejected(String json, String expected) throws Exception {

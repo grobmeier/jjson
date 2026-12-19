@@ -36,17 +36,22 @@ final class SchemaCompiler {
             "JsonCursor", "String", "Object", "Class", "Record", "List", "ArrayList", "Byte",
             "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
 
-    enum Kind { OBJECT, ARRAY, STRING, BOOLEAN, INTEGER, NUMBER }
+    enum Kind { OBJECT, ARRAY, MAP, STRING, BOOLEAN, INTEGER, NUMBER }
 
-    record Value(Kind kind, String javaType, boolean nullable, Integer maxLength, Value item) {
-        static Value simple(Kind kind, String type, boolean nullable) {
-            return new Value(kind, type, nullable, null, null);
+    record Size(int min, int max) {}
+
+    record Value(Kind kind, String javaType, boolean nullable, Size size, NumericRange range,
+            Value item, ScalarChoices choices) {
+        static Value scalar(Map<String, Object> schema, String location, Kind kind,
+                String javaType, boolean nullable, Size size, NumericRange range) {
+            var choices = ScalarChoices.compile(schema, location, kind, nullable, size, range);
+            return new Value(kind, javaType, nullable, size, range, null, choices);
         }
     }
 
-    record Property(int index, String javaName, Value value) {}
+    record Property(int index, String javaName, Value value, boolean trackPresence) {}
     record Shape(String name, Map<String, Property> properties, List<String> required, boolean allowExtra) {}
-    record Contract(String packageName, String readerName, String root, Map<String, Shape> objects) {}
+    record Contract(String packageName, String readerName, Value root, Map<String, Shape> objects) {}
 
     private final Map<String, Object> definitions;
     private final String readerName;
@@ -77,14 +82,14 @@ final class SchemaCompiler {
 
     private Contract compileRoot(Map<String, Object> schema, String packageName) {
         Value root = compileValue(schema, "$");
-        if (root.kind() != Kind.OBJECT) {
-            throw new IllegalArgumentException("The root type must be object");
+        if (root.kind() != Kind.OBJECT && root.kind() != Kind.MAP && root.kind() != Kind.ARRAY) {
+            throw new IllegalArgumentException("The root type must be object or array");
         }
         for (String name : definitions.keySet()) {
             compileReference(LOCAL_REFERENCE + name, "$defs");
         }
 
-        return new Contract(packageName, readerName, root.javaType(), objects);
+        return new Contract(packageName, readerName, root, objects);
     }
 
     private Value compileReference(Object value, String location) {
@@ -127,34 +132,60 @@ final class SchemaCompiler {
             type = "null".equals(list.get(0)) ? list.get(1) : list.get(0);
         }
         if ("string".equals(type)) {
-            validateKeywords(schema, location, "type", "maxLength");
-            return new Value(Kind.STRING, "String", nullable, stringLimit(schema, location), null);
+            validateKeywords(schema, location, "type", "minLength", "maxLength", "enum", "const");
+            return Value.scalar(schema, location, Kind.STRING, "String", nullable,
+                    size(schema, location, "Length"), null);
         }
-        if ("boolean".equals(type) || "integer".equals(type) || "number".equals(type)) {
-            validateKeywords(schema, location, "type");
-            return switch ((String) type) {
-                case "boolean" -> Value.simple(Kind.BOOLEAN, "java.lang.Boolean", nullable);
-                case "integer" -> Value.simple(Kind.INTEGER, "java.lang.Long", nullable);
-                default -> Value.simple(Kind.NUMBER, "java.math.BigDecimal", nullable);
-            };
+        if ("boolean".equals(type)) {
+            validateKeywords(schema, location, "type", "enum", "const");
+            return Value.scalar(schema, location, Kind.BOOLEAN, "java.lang.Boolean", nullable, null, null);
+        }
+        if ("integer".equals(type) || "number".equals(type)) {
+            validateKeywords(schema, location, "type", "minimum", "maximum", "exclusiveMinimum",
+                    "exclusiveMaximum", "enum", "const");
+            boolean integer = "integer".equals(type);
+            return Value.scalar(schema, location, integer ? Kind.INTEGER : Kind.NUMBER,
+                    integer ? "java.lang.Long" : "java.math.BigDecimal",
+                    nullable, null, NumericRange.compile(schema, location, integer));
         }
         if ("array".equals(type)) {
-            validateKeywords(schema, location, "type", "items");
+            validateKeywords(schema, location, "type", "items", "minItems", "maxItems");
             String itemLocation = location + ".items";
             Value item = compileValue(object(schema.get("items"), itemLocation), itemLocation);
             if (item.kind() == Kind.ARRAY) {
                 throw new IllegalArgumentException(location + " does not support arrays of arrays");
             }
-            return new Value(Kind.ARRAY, "List<" + item.javaType() + ">", nullable, null, item);
+            return new Value(Kind.ARRAY, "List<" + item.javaType() + ">", nullable,
+                    size(schema, location, "Items"), null, item, null);
         }
-        if ("object".equals(type) && !nullable) {
-            return compileObject(schema, location);
+        if ("object".equals(type)) {
+            if (schema.get("additionalProperties") instanceof Map<?, ?>) {
+                return compileMap(schema, location, nullable);
+            }
+            return compileObject(schema, location, nullable);
         }
         throw new IllegalArgumentException(location + " uses an unsupported type");
     }
 
-    private Value compileObject(Map<String, Object> schema, String location) {
+    private Value compileMap(Map<String, Object> schema, String location, boolean nullable) {
+        validateKeywords(schema, location, "type", "title", "additionalProperties");
+        if (schema.containsKey("title") && !(schema.get("title") instanceof String)) {
+            throw new IllegalArgumentException(location + ".title must be a string");
+        }
+        String path = location + ".additionalProperties";
+        Value item = compileValue(object(schema.get("additionalProperties"), path), path);
+        if (item.kind() == Kind.ARRAY || item.kind() == Kind.MAP) {
+            throw new IllegalArgumentException(path + " must describe a scalar or record");
+        }
+        return new Value(Kind.MAP, "java.util.Map<String, " + item.javaType() + ">", nullable,
+                null, null, item, null);
+    }
+
+    private Value compileObject(Map<String, Object> schema, String location, boolean nullable) {
         validateKeywords(schema, location, "type", "title", "properties", "required", "additionalProperties");
+        if (!(schema.getOrDefault("additionalProperties", true) instanceof Boolean allowExtra)) {
+            throw new IllegalArgumentException(location + ".additionalProperties must be a boolean or schema");
+        }
         String name = javaName(schema.get("title"), location + ".title", true);
         if (name.equals(readerName) || objects.containsKey(name)) {
             throw new IllegalArgumentException(location + " reuses Java type " + name);
@@ -163,9 +194,6 @@ final class SchemaCompiler {
         objects.put(name, null);
         Map<String, Object> properties = object(schema.getOrDefault("properties", Map.of()), location + ".properties");
         List<String> required = requiredNames(schema.getOrDefault("required", List.of()), properties, location);
-        if (!(schema.getOrDefault("additionalProperties", true) instanceof Boolean allowExtra)) {
-            throw new IllegalArgumentException(location + ".additionalProperties must be a boolean");
-        }
         var fields = new LinkedHashMap<String, Property>();
         var javaNames = new HashSet<String>();
         if (properties.size() > 254) {
@@ -177,13 +205,17 @@ final class SchemaCompiler {
             var definition = new LinkedHashMap<>(object(entry.getValue(), path));
             String alias = javaName(definition.getOrDefault("x-java-name", property), path, false);
             definition.remove("x-java-name");
+            if (!(definition.getOrDefault("x-java-presence", false) instanceof Boolean trackPresence)) {
+                throw new IllegalArgumentException(path + ".x-java-presence must be a boolean");
+            }
+            definition.remove("x-java-presence");
             if (!javaNames.add(alias)) {
                 throw new IllegalArgumentException(path + " reuses Java component " + alias);
             }
-            fields.put(property, new Property(fields.size(), alias, compileValue(definition, path)));
+            fields.put(property, new Property(fields.size(), alias, compileValue(definition, path), trackPresence));
         }
         objects.put(name, new Shape(name, fields, required, allowExtra));
-        return Value.simple(Kind.OBJECT, name, false);
+        return new Value(Kind.OBJECT, name, nullable, null, null, null, null);
     }
 
     private static List<String> requiredNames(Object value, Map<String, Object> fields, String location) {
@@ -203,12 +235,21 @@ final class SchemaCompiler {
         throw new IllegalArgumentException(location + ".required must list distinct declared properties");
     }
 
-    private static Integer stringLimit(Map<String, Object> schema, String location) {
-        if (!schema.containsKey("maxLength")) {
-            return null;
+    private static Size size(Map<String, Object> schema, String location, String suffix) {
+        int min = count(schema, location, "min" + suffix, 0);
+        int max = count(schema, location, "max" + suffix, Integer.MAX_VALUE);
+        if (min > max) {
+            throw new IllegalArgumentException(location + ".min" + suffix + " exceeds max" + suffix);
         }
-        if (!(schema.get("maxLength") instanceof BigInteger bound) || bound.signum() < 0 || bound.bitLength() > 31) {
-            throw new IllegalArgumentException(location + ".maxLength must be a non-negative Java integer");
+        return min == 0 && max == Integer.MAX_VALUE ? null : new Size(min, max);
+    }
+
+    private static int count(Map<String, Object> schema, String location, String key, int fallback) {
+        if (!schema.containsKey(key)) {
+            return fallback;
+        }
+        if (!(schema.get(key) instanceof BigInteger bound) || bound.signum() < 0 || bound.bitLength() > 31) {
+            throw new IllegalArgumentException(location + "." + key + " must be a non-negative Java integer");
         }
         return bound.intValue();
     }

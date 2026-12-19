@@ -60,7 +60,7 @@ public class JsonCursorTest {
             escaped.finish();
             var control = new Cursor("\"" + prefix + "\tmore text\"");
             var failure = assertThrows(JsonReadException.class, control::readString);
-            assertEquals(prefix.length() + 2, failure.getByteOffset());
+            assertEquals(prefix.length() + 1, failure.getByteOffset());
         }
     }
 
@@ -74,11 +74,42 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void locatesSyntaxErrorsInSkippedValues() {
+        String input = "{\n\"a\":[1,{\"k\\u002fy\":\"x\\q\"}]}";
+        var cursor = new Cursor(input);
+        var failure = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+        assertEquals(JsonReadException.Code.SYNTAX, failure.getCode());
+        assertEquals("/a/1/k~1y", failure.getPointer());
+        assertEquals(input.indexOf('q'), failure.getByteOffset());
+        assertEquals(2, failure.getLine());
+        assertEquals(input.indexOf('q') - 1, failure.getColumn());
+        var incomplete = new Cursor("[1,");
+        var end = assertThrows(JsonReadException.class, () -> incomplete.skipValue(0));
+        assertEquals(3, end.getByteOffset());
+        assertEquals("/1", end.getPointer());
+    }
+
+    @Test
     public void reportsByteOffsetsInUtf8() {
         var cursor = new Cursor("\"é\"!");
         assertEquals("é", cursor.readString());
         var failure = assertThrows(JsonReadException.class, cursor::finish);
         assertEquals(4, failure.getByteOffset());
+    }
+
+    @Test
+    public void rejectsMalformedUtf8InSelectedAndSkippedStrings() {
+        for (String encoded : new String[] {
+                "80", "c080", "c2", "e09f80", "eda080", "e282", "f08fbfbf", "f4908080", "f5808080"}) {
+            byte[] bytes = java.util.HexFormat.of().parseHex("22" + encoded + "22");
+            var selected = new JsonCursor(bytes) {};
+            var skipped = new JsonCursor(bytes) {};
+            var error = assertThrows(encoded, JsonReadException.class, selected::readString);
+            var ignored = assertThrows(encoded, JsonReadException.class, () -> skipped.skipValue(0));
+            assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+            assertEquals(error.getCode(), ignored.getCode());
+            assertEquals(error.getByteOffset(), ignored.getByteOffset());
+        }
     }
 
     @Test
@@ -122,6 +153,10 @@ public class JsonCursorTest {
             var restored = (JsonReadException) input.readObject();
             assertEquals(failure.getMessage(), restored.getMessage());
             assertEquals(failure.getByteOffset(), restored.getByteOffset());
+            assertEquals(failure.getCode(), restored.getCode());
+            assertEquals(failure.getPointer(), restored.getPointer());
+            assertEquals(failure.getLine(), restored.getLine());
+            assertEquals(failure.getColumn(), restored.getColumn());
         }
         assertEquals(5715992594638811658L, ObjectStreamClass.lookup(JsonReadException.class).getSerialVersionUID());
     }

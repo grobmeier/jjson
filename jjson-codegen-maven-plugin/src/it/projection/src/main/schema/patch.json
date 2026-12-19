@@ -1,0 +1,22 @@
+{
+  "type": ["null", "object"],
+  "title": "Patch",
+  "additionalProperties": false,
+  "properties": {
+    "display-name": {
+      "type": ["string", "null"], "minLength": 1,
+      "x-java-name": "displayName", "x-java-presence": true
+    },
+    "owner": {
+      "type": ["object", "null"], "title": "Owner", "x-java-presence": true,
+      "required": ["id"],
+      "properties": {"id": {"type": "integer", "minimum": 1}}
+    },
+    "tags": {
+      "type": ["array", "null"], "x-java-presence": true,
+      "items": {"type": ["string", "null"], "enum": ["red", "blue", null]}
+    },
+    "active": {"type": "boolean", "x-java-presence": true, "const": true},
+    "notes": {"type": ["string", "null"], "x-java-presence": false}
+  }
+}

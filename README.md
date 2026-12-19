@@ -45,9 +45,17 @@ plugin generates records and a reader that validates the contract while it
 reads UTF-8 bytes. The reader parses the syntax of skipped values without
 building an object model for them.
 
+In this checkout, generated readers return records, immutable lists or
+[typed maps](jjson-codegen-maven-plugin/README.md#dynamic-maps).
+Each root type can allow null. Use [per-read limits](jjson-stream/README.md#per-read-limits)
+to restrict nesting, string length and array size, including skipped values.
+For update documents,
+[track individual properties](jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
+to distinguish an omitted property from an explicit null.
+
 See the [plugin guide](jjson-codegen-maven-plugin/README.md) for the contract
 subset, Maven configuration, and CycloneDX example. The
-[runtime guide](jjson-stream/README.md) describes reader failures and byte offsets.
+[runtime guide](jjson-stream/README.md) describes error codes, JSON Pointers and source locations.
 
 ## Reader benchmarks
 
@@ -82,6 +90,15 @@ Run the unit tests on Java 17 or later.
 ```bash
 mvn test
 ```
+
+The [conformance tests](jjson-codegen-maven-plugin/src/test/java/de/grobmeier/jjson/codegen/JsonConformanceTest.java)
+compare JSON syntax and exact decimal values with Jackson Core. They also
+read strings that Jackson writes in UTF-8 and escaped forms. The tests use
+fixed random seeds. Jackson stays in the build tooling. Generated readers
+use only the stream runtime.
+
+Run the [consumer checks](jjson-codegen-maven-plugin/README.md#example)
+to compile and exercise generated readers in a separate Maven project.
 
 Release helper:
 

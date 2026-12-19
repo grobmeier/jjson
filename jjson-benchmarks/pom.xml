@@ -58,6 +58,22 @@
                             <readerClass>GraphReader</readerClass>
                         </configuration>
                     </execution>
+                    <execution>
+                        <id>products</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/products.json</schema>
+                            <readerClass>ProductsReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>validated-products</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/validated-products.json</schema>
+                            <readerClass>ValidatedProductsReader</readerClass>
+                        </configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>

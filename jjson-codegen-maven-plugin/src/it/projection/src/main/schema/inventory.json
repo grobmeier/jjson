@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "title": "Inventory",
+  "additionalProperties": false,
+  "properties": {
+    "by-name": {
+      "type": ["null", "object"],
+      "title": "Package versions",
+      "x-java-name": "byName",
+      "x-java-presence": true,
+      "additionalProperties": {"$ref": "#/$defs/Package"}
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {"type": ["string", "null"], "enum": ["stable", "beta", null]}
+    },
+    "counts": {
+      "type": "array",
+      "items": {
+        "type": ["object", "null"],
+        "additionalProperties": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "Package": {
+      "type": ["object", "null"],
+      "title": "PackageInfo",
+      "required": ["version"],
+      "properties": {"version": {"type": "string", "minLength": 1}}
+    }
+  }
+}
