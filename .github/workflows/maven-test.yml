@@ -15,31 +15,62 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [17, 21, 25]
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - name: Set up Java ${{ matrix.java }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ matrix.java }}
           cache: maven
 
-      - name: Run tests and verify SBOMs
-        run: mvn -B -ntp -Psbom-verifier -Dgpg.skip=true -Dmaven.javadoc.skip=true install
+      - name: Build packages and verify SBOMs
+        run: mvn -B -ntp -Psbom-verifier -Dgpg.skip=true clean install
+
+      - name: Check release archives and SBOM identities
+        run: python3 scripts/check-packages.py
 
       - name: Test generated readers in a consumer build
         run: bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
 
       - name: Upload SBOMs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: jjson-sboms
+          name: jjson-sboms-java-${{ matrix.java }}
           path: |
             jjson/target/bom.xml
             jjson/target/bom.json
+            jjson-stream/target/bom.xml
+            jjson-stream/target/bom.json
+            jjson-codegen-maven-plugin/target/bom.xml
+            jjson-codegen-maven-plugin/target/bom.json
           if-no-files-found: error
           retention-days: 14
+
+  core-java-8:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 8
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '8'
+          cache: maven
+
+      - name: Build and test the core library on Java 8
+        run: mvn -B -ntp -pl jjson -Dmaven.javadoc.skip=true clean package

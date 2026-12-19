@@ -31,9 +31,9 @@
 	<target name="jar" depends="init, compile" description="This builds the jjson project">
 		<jar destfile="target/jjson-0.0.3_jre15.jar">
 			<fileset dir="target/classes15" />
-			<fileset dir=".">
-				<include name="LICENSE.txt"/>
-				<include name="NOTICE.txt"/>
+			<fileset dir="../distribution">
+				<include name="META-INF/LICENSE.txt"/>
+				<include name="META-INF/NOTICE.txt"/>
 			</fileset>
 		</jar>
 		<antcall target="cleanup" />

@@ -14,9 +14,19 @@ This software was originally developed for
 - [jjson-codegen-maven-plugin](jjson-codegen-maven-plugin/README.md) generates
   typed Java readers from local JSON contracts.
 
+[Installation](https://grobmeier.solutions/jjson/install/) ·
+[Core examples](https://grobmeier.solutions/jjson/usage/) ·
+[Generated readers](https://grobmeier.solutions/jjson/generated-readers/)
+
 ## Maven Coordinates
 
-Core library:
+The core uses a separate version from the parent, runtime and plugin.
+For the published core `0.2.0`, use version `11` of both `jjson-stream`
+and `jjson-codegen-maven-plugin` if you also generate readers.
+The plugin and runtime inherit the parent version. When building locally,
+use the version from the root POM for both modules.
+
+Add the core dependency to use the JSON model and annotation mapper.
 
 ```xml
 <dependency>
@@ -57,8 +67,11 @@ adapter and benchmark module.
 
 ## Build
 
-Build the reactor with Java 17 and Maven 3.9.6 or later. The core `jjson`
-artifact targets Java 8. The runtime and generator modules target Java 17.
+Use Maven 3.9.6 or later. CI tests the reactor and a separate Maven
+consumer on Java 17, 21 and 25. The runtime and plugin target Java 17.
+A separate job builds and tests the core on Java 8.
+
+Run the unit tests on Java 17 or later.
 
 ```bash
 mvn test
@@ -68,4 +81,28 @@ Release helper:
 
 ```bash
 scripts/release.sh help
+```
+
+## Verify packages
+
+Run the following commands at the repository root with Java 17 or later
+and Python 3. Maven needs online mode for CycloneDX.
+
+```bash
+mvn -B -ntp -Psbom-verifier -Dgpg.skip=true clean install
+python3 scripts/check-packages.py
+bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
+```
+
+The `sbom-verifier` profile generates `target/bom.json` and `target/bom.xml`
+in each library and plugin module. SBOM Verifier checks completeness.
+The package check compares the component coordinates in both formats with
+the POM. It also checks class versions and the licence and notice files
+in the binary, source and Javadoc JARs. CI retains each Java job's SBOMs
+for 14 days.
+
+To test only the core on Java 8, run the following command.
+
+```bash
+mvn -B -ntp -pl jjson -Dmaven.javadoc.skip=true clean package
 ```
