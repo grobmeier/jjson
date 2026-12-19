@@ -70,4 +70,35 @@ public class JSONObjectTest {
         TestCase.assertEquals("{\"my\":1.4440123E9}",o.toJSON());
     }
 
+    @Test
+    public void rejectsInvalidNumberTokens() {
+        for (String text : new String[] {"0,\"admin\":true", null, "", "1,2", "[]", "{}", "true",
+                "null", "1 2", " 1", "1\n", "1x", "+1", ".5", "01", "-01", "1.", "1e+", "\u0661",
+                "NaN", "Infinity", "-Infinity"}) {
+            Assert.assertThrows(NumberFormatException.class, () -> new JSONNumber(text));
+        }
+    }
+
+    @Test
+    public void rejectsNonFiniteNumbers() {
+        for (double value : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            Assert.assertThrows(NumberFormatException.class, () -> new JSONNumber(value));
+            Assert.assertThrows(NumberFormatException.class, () -> new JSONNumber((float) value));
+        }
+    }
+
+    @Test
+    public void preservesOneNumberInEachContainer() {
+        for (String text : new String[] {"0", "-0", "12", "-0.50", "1e+20", "2.30E-9999"}) {
+            JSONNumber number = new JSONNumber(text);
+            JSONObject object = new JSONObject();
+            object.put("n", number);
+            JSONArray array = new JSONArray();
+            array.add(number);
+            Assert.assertEquals("{\"n\":" + text + "}", object.toJSON());
+            Assert.assertEquals("[" + text + "]", array.toJSON());
+        }
+        Assert.assertEquals("-0.0", new JSONNumber(-0.0f).toJSON());
+        Assert.assertEquals("1.20", new JSONNumber(new java.math.BigDecimal("1.20")).toJSON());
+    }
 }

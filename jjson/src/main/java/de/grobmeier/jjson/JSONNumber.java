@@ -17,18 +17,26 @@ package de.grobmeier.jjson;
 
 
 import java.math.BigDecimal;
+import java.util.regex.Pattern;
 
 
 public class JSONNumber implements JSONValue {
-    private String value = "0";
-    /**
-     * 
-     */
+    private static final Pattern NUMBER = Pattern.compile(
+            "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
+
+    private final String value;
+
     public JSONNumber(double value) {
-       this.value = Double.toString(value); 
+        this(Double.toString(value));
     }
-    
+
+    /**
+     * @throws NumberFormatException if the text is not exactly one JSON number
+     */
     public JSONNumber(String value) {
+        if (value == null || !NUMBER.matcher(value).matches()) {
+            throw new NumberFormatException("Expected a single JSON number");
+        }
         this.value = value;
     }
     
@@ -37,11 +45,11 @@ public class JSONNumber implements JSONValue {
     }
     
     public JSONNumber(float value) {
-        this.value = Float.toString(value);
+        this(Float.toString(value));
     }
 
     public JSONNumber(BigDecimal value) {
-        this.value = value.toPlainString(); 
+        this(value.toPlainString());
     }
     
     public JSONNumber(int value) {
