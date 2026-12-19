@@ -7,7 +7,7 @@ same version.
 
 ```xml
 <properties>
-  <jjson.version>11</jjson.version>
+  <jjson.version>12</jjson.version>
 </properties>
 ```
 
@@ -43,9 +43,8 @@ changes, the execution removes the obsolete generated source.
 Call `CdxReader.read(bytes)` with a UTF-8 byte array. The plugin runs during the
 build. The generated application uses `jjson-stream` at runtime.
 
-Version 11 supports strings, objects, and arrays of objects. For the extended
-contract below, install the current reactor locally as shown in the example.
-Use its version for both the plugin and the runtime.
+Use version 12 of both the plugin and the runtime for the contract features
+below. Regenerate readers to enable the new validation checks and read limits.
 
 ## Contract format
 

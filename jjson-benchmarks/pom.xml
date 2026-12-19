@@ -4,7 +4,7 @@
     <parent>
         <groupId>de.grobmeier.json</groupId>
         <artifactId>parent</artifactId>
-        <version>12-SNAPSHOT</version>
+        <version>12</version>
     </parent>
     <artifactId>jjson-benchmarks</artifactId>
     <name>JJSON Reader Benchmarks</name>

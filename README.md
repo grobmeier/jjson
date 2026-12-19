@@ -21,7 +21,7 @@ This software was originally developed for
 ## Maven Coordinates
 
 The core uses a separate version from the parent, runtime and plugin.
-For the published core `0.2.0`, use version `11` of both `jjson-stream`
+For core `0.3.0`, use version `12` of both `jjson-stream`
 and `jjson-codegen-maven-plugin` if you also generate readers.
 The plugin and runtime inherit the parent version. When building locally,
 use the version from the root POM for both modules.
@@ -32,10 +32,13 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
 </dependency>
 ```
 
+When upgrading from 0.2.0, pass unescaped Java strings and keys to the
+object model. Check [numeric setters](jjson/README.md#numeric-properties)
+and [number formats](jjson/README.md#decoding-and-escaping) before upgrading.
 The legacy `jjson-struts2` adapter ended with version `0.0.12`.
 
 ## Generated readers
@@ -45,7 +48,7 @@ plugin generates records and a reader that validates the contract while it
 reads UTF-8 bytes. The reader parses the syntax of skipped values without
 building an object model for them.
 
-In this checkout, generated readers return records, immutable lists or
+Version 12 readers return records, immutable lists or
 [typed maps](jjson-codegen-maven-plugin/README.md#dynamic-maps).
 Each root type can allow null. Use [per-read limits](jjson-stream/README.md#per-read-limits)
 to restrict nesting, string length and array size, including skipped values.

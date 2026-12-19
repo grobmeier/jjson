@@ -14,7 +14,7 @@ artifact targets Java 8. For schema-generated readers on Java 17, see the
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
 </dependency>
 ```
 
@@ -37,7 +37,7 @@ AnnotatedSetTestClass result =
 
 `result.getTest1()` returns `OK`.
 
-### Numeric properties in this checkout
+### Numeric properties
 
 For each numeric property, provide one public instance setter with one
 argument. The decoder now calls that setter. A missing, overloaded or
@@ -96,13 +96,18 @@ JSONValue result = decoder.decode();
 String json = result.toJSON();
 ```
 
-### Decoding and escaping in this checkout
+### Decoding and escaping
 
 Pass Java text to `JSONString` and to object keys. Remove any manual JSON
 escaping before you call these APIs. The decoder converts escapes to Java
 characters. The serializer escapes keys and values once. For standard JSON
 numbers, `JSONNumber.getValue()` preserves the input text, including decimal
 scale, exponents and negative zero.
+
+Since 0.3.0, `new JSONNumber(text)` requires exactly one JSON number.
+It throws `NumberFormatException` for null, surrounding whitespace or
+invalid number syntax. The floating-point constructors reject NaN and
+infinity with the same exception.
 
 `decode()` reads one complete value. Invalid syntax and trailing data raise
 `IllegalArgumentException` with a zero-based character position.
