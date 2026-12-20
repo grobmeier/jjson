@@ -46,6 +46,19 @@ build. The generated application uses `jjson-stream` at runtime.
 Use version 12 of both the plugin and the runtime for the contract features
 below. Regenerate readers to enable the new validation checks and read limits.
 
+## Matching field names
+
+With the 13-SNAPSHOT plugin and matching runtime, regenerate the reader
+to enable direct field matching. For objects with up to eight declared
+properties, the reader can compare a quoted key such as `"price"` in
+one eight-byte load. The name must contain one to six printable ASCII
+characters and require no JSON escapes.
+
+The reader checks the colon separately, so spaces around it are allowed.
+The normal scanner handles escaped names, longer names and short input
+windows. Both paths enforce the same limits and duplicate checks.
+Fields can appear in any order.
+
 ## Contract format
 
 The plugin accepts a subset of JSON Schema 2020-12. The root can be an

@@ -18,6 +18,7 @@ package de.grobmeier.jjson.codegen;
 import de.grobmeier.jjson.stream.JsonCursor;
 import de.grobmeier.jjson.stream.JsonField;
 import de.grobmeier.jjson.stream.JsonReadException;
+import de.grobmeier.jjson.stream.JsonReadLimits;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
@@ -32,6 +33,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -49,6 +51,70 @@ public class SchemaCompilerTest {
                 """);
         String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
         assertEquals(source, ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        compile(source);
+    }
+
+    @Test
+    public void matchesShortNamesWithoutConfusingPrefixesOrChangingDiagnostics() throws Exception {
+        Path input = schema("""
+                {"title":"Doc","type":"object","properties":{
+                  "i":{"type":"integer"},"id":{"type":"integer"},"ids":{"type":"integer"},
+                  "name":{"type":"integer"},"price":{"type":"integer"},"prices":{"type":"integer"},
+                  "ñ":{"type":"integer","x-java-name":"other"},"priceId":{"type":"integer"}}}
+                """);
+        String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
+        assertTrue(source.contains("nameWord()"));
+        assertEquals(6, source.split("acceptName", -1).length - 1);
+        Path classes = compile(source);
+        try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
+            var reader = loader.loadClass("example.generated.Reader");
+            var read = reader.getMethod("read", byte[].class);
+            String compact = """
+                    {"i":1,"id":2,"ids":3,"name":4,"price":5,"prices":6,"ñ":7,"idX":8}
+                    """;
+            Object expected = read.invoke(null, compact.getBytes(StandardCharsets.UTF_8));
+            assertEquals(2L, expected.getClass().getMethod("id").invoke(expected));
+            assertEquals(5L, expected.getClass().getMethod("price").invoke(expected));
+            for (String text : new String[] {
+                    compact.replace(":", " : "),
+                    compact.replace("id", "\\u0069d"),
+                    "{\"ñ\":7,\"prices\":6,\"price\":5,\"name\":4,\"ids\":3,\"id\":2,\"i\":1}"}) {
+                assertEquals(expected, read.invoke(null, text.getBytes(StandardCharsets.UTF_8)));
+            }
+            for (String separator : new String[] {" ", " = ", "\t,"}) {
+                String text = "{\"price\"" + separator + "123456}";
+                var missingColon = assertThrows(InvocationTargetException.class,
+                        () -> read.invoke(null, text.getBytes(StandardCharsets.UTF_8)));
+                var error = (JsonReadException) missingColon.getCause();
+                assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+                assertEquals(9, error.getByteOffset());
+            }
+            for (String key : new String[] {"id", "\\u0069d"}) {
+                String text = "{\"ñ\":0,\"id\":2,\"" + key + "\":12345}";
+                var failure = assertThrows(InvocationTargetException.class,
+                        () -> read.invoke(null, text.getBytes(StandardCharsets.UTF_8)));
+                var error = (JsonReadException) failure.getCause();
+                assertEquals(JsonReadException.Code.DUPLICATE, error.getCode());
+                assertEquals("/id", error.getPointer());
+                assertEquals("{\"ñ\":0,\"id\":2,".getBytes(StandardCharsets.UTF_8).length, error.getByteOffset());
+            }
+            var limited = reader.getMethod("read", byte[].class, JsonReadLimits.class);
+            var failure = assertThrows(InvocationTargetException.class, () -> limited.invoke(null,
+                    "{\"price\":5}".getBytes(StandardCharsets.UTF_8), new JsonReadLimits(1, 4, 1)));
+            assertEquals(JsonReadException.Code.MAX_LENGTH, ((JsonReadException) failure.getCause()).getCode());
+        }
+    }
+
+    @Test
+    public void requiresTheScannerForNamesThatNeedEscaping() throws Exception {
+        Path input = schema("""
+                {"title":"Doc","type":"object","properties":{
+                  "a\\\\b":{"type":"integer","x-java-name":"slash"},
+                  "a\\\"b":{"type":"integer","x-java-name":"quote"},
+                  "a\\nb":{"type":"integer","x-java-name":"newline"}}}
+                """);
+        String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
+        assertFalse(source.contains("nameWord()"));
         compile(source);
     }
 

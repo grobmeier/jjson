@@ -151,6 +151,35 @@ final class ReaderSource {
         return result.append('"').toString();
     }
 
+    private static String directNames(Shape shape) {
+        // Keep the chain of comparisons short. Larger shapes use the existing dispatch.
+        if (shape.properties().size() > 8) {
+            return "";
+        }
+        var checks = new StringBuilder();
+        shape.properties().forEach((key, property) -> {
+            if (key.isEmpty() || key.length() > 6
+                    || !key.chars().allMatch(ch -> ch >= 32 && ch < 127 && ch != '"' && ch != '\\')) {
+                return;
+            }
+            if (checks.isEmpty()) {
+                checks.append("        long word = nameWord();\n");
+            }
+            // Pack the quoted name in the same little-endian order as JsonCursor.
+            String token = "\"" + key + "\"";
+            long word = 0;
+            for (int i = 0; i < token.length(); i++) {
+                word |= (long) token.charAt(i) << (i * Byte.SIZE);
+            }
+            long mask = -1L >>> ((Long.BYTES - token.length()) * Byte.SIZE);
+            String prefix = mask == -1L ? "word" : "(word & 0x" + Long.toHexString(mask) + "L)";
+            checks.append("        if (").append(prefix).append(" == 0x").append(Long.toHexString(word))
+                    .append("L) return acceptName(").append(key.length()).append(", ")
+                    .append(property.index()).append(");\n");
+        });
+        return checks.toString();
+    }
+
     private static String fields(Shape shape) {
         var decodedCases = new StringJoiner("\n");
         var groups = new LinkedHashMap<Integer, StringBuilder>();
@@ -171,7 +200,7 @@ final class ReaderSource {
         }
         return """
                     private int field%s() {
-                        boolean escaped = scanString();
+                %s        boolean escaped = scanString();
                         int field;
                         if (%s) {
                             field = switch (decodeString(escaped)) {
@@ -186,7 +215,7 @@ final class ReaderSource {
                         }
                         expect(':');
                         return field;
-                    }""".formatted(shape.name(), decode, decodedCases, asciiCases);
+                    }""".formatted(shape.name(), directNames(shape), decode, decodedCases, asciiCases);
     }
 
     private String object(Shape shape) {

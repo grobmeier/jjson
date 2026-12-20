@@ -332,9 +332,30 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void directNamesRespectTheItemWindowAndPreserveMemberState() {
+        var cursor = new Cursor("");
+        byte[] source = "xx\"price\":42".getBytes(StandardCharsets.UTF_8);
+        for (int length = 0; length < Long.BYTES; length++) {
+            cursor.useItem(source, 2, 2 + length, true);
+            assertEquals(0L, cursor.nameWord());
+            assertEquals(2, cursor.itemEnd());
+        }
+        cursor.useItem(source, 2, source.length, false);
+        assertEquals(0x3a22656369727022L, cursor.nameWord());
+        assertEquals(7, cursor.acceptName(5, 7));
+        assertEquals("price", cursor.decodeString(false));
+        assertEquals(42, cursor.readInteger());
+        cursor.finish();
+    }
+
+    @Test
     public void detectsDuplicatesInBothMaskWidths() {
         var cursor = new Cursor("");
         assertEquals(4, cursor.mark(0, 2));
+        int high = cursor.mark(0, 31);
+        assertEquals(Integer.MIN_VALUE, high);
+        assertThrows(JsonReadException.class, () -> cursor.mark(high, 31));
+        assertEquals(Integer.MIN_VALUE + 1, cursor.mark(high, 0));
         long seen = cursor.mark(0L, 63);
         assertEquals(Long.MIN_VALUE, seen);
         assertThrows(JsonReadException.class, () -> cursor.mark(seen, 63));
