@@ -1,9 +1,9 @@
 # JJSON reader benchmarks
 
-This optional module compares generated readers with handwritten Jackson Core
-streaming readers. A separate benchmark measures the cost of validation with
-two generated readers. The module builds against the current reactor.
-The default Maven build and release exclude it.
+This optional module compares generated JJSON readers with handwritten
+Jackson Core and DSL-JSON streaming readers. A separate benchmark measures
+the cost of validation with two generated readers. The module builds
+against the current reactor. The default Maven build and release exclude it.
 
 ## Run locally
 
@@ -39,12 +39,33 @@ Run the array comparison after the Maven build. It needs no external files.
 bash jjson-benchmarks/run.sh 'benchmark.ProductArrays.*'
 ```
 
-Each operation reads one preloaded UTF-8 array. Compare `jjson` with
-`jackson` for immutable lists. Compare `streamJjson` with `streamJackson`
-for callbacks. Each streaming operation opens a fresh `ByteArrayInputStream`
-and sends each record to a JMH blackhole. Each record contains a long ID,
-a name and an exact decimal price. Before timing, each fork compares all
-four ordered results with independently constructed records.
+Each operation reads one preloaded UTF-8 array. The list benchmarks
+compare `jjson` with `jackson` (Jackson Core 2). The callback benchmarks
+compare the following readers.
+
+| Method | Reader |
+| --- | --- |
+| `streamJjson` | Generated JJSON reader |
+| `streamJackson` | Jackson Core 2.21.7 |
+| `streamJackson3` | Jackson Core 3.3.1 |
+| `streamDslJson` | DSL-JSON 2.1.0 |
+
+Each callback operation opens a fresh `ByteArrayInputStream` and sends
+each product to a JMH blackhole. Jackson reuses a factory and creates a
+parser per document. DSL-JSON reuses a reader per benchmark thread and
+binds it to each stream with `process`. JJSON creates a cursor per read.
+The comparison covers these streaming APIs on valid inputs. It does
+not measure object mapping with Jackson Databind or DSL-JSON code generation.
+
+Before timing, each fork compares the ordered results with independent
+expected records. Each record contains a long ID, a name and a price.
+The check uses `BigDecimal.equals` so both the price and its scale must
+match. To compare decimal workloads with two controls, run the following
+command.
+
+```bash
+bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p workload=DECIMAL,MIXED,ASCII,SINGLE
+```
 
 | Workload | Products | Input |
 | --- | ---: | --- |
@@ -52,7 +73,8 @@ four ordered results with independently constructed records.
 | `ASCII` | 1,000 | The same fields with sequential IDs |
 | `UNICODE` | 1,000 | Accented, Japanese and supplementary characters |
 | `ESCAPED` | 1,000 | The same names as `UNICODE` with JSON escapes |
-| `DECIMAL` | 1,000 | A long decimal price with an exponent |
+| `DECIMAL` | 1,000 | The same 26-digit coefficient with a negative exponent |
+| `MIXED` | 1,000 | Eight prices in rotation, including signed zero, trailing zeros, exponents and large coefficients |
 | `WIDE` | 1,000 | 32 additional array fields per product to skip |
 | `LARGE` | 100,000 | The same shape as `ASCII` |
 
