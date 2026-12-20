@@ -544,7 +544,8 @@ public abstract class JsonCursor {
                 checkDepth(ancestors + levels);
                 position++;
                 int close = value == '{' ? '}' : ']';
-                if (!take(close)) {
+                boolean complete = value == '[' && skipLiteralArray();
+                if (!complete && !take(close)) {
                     if (closing == null) {
                         closing = new byte[limits.maxDepth()];
                         if (limits.maxArrayItems() != Integer.MAX_VALUE) {
@@ -585,6 +586,35 @@ public abstract class JsonCursor {
                 return;
             }
         }
+    }
+
+    // Check compact boolean and null arrays without building a container stack.
+    // Commit only at the closing bracket. The general loop handles short windows,
+    // mixed values, whitespace, limit failures and exact syntax diagnostics.
+    private boolean skipLiteralArray() {
+        int p = position;
+        int count = 0;
+        while (p <= end - Long.BYTES && count++ < limits.maxArrayItems()) {
+            long word = (long) ASCII_WORD.get(source, p);
+            // Little-endian prefixes for true, null and false.
+            int prefix = (int) word;
+            if (prefix == 0x65757274 || prefix == 0x6c6c756e) {
+                p += 4;
+            } else if (prefix == 0x736c6166 && source[p + 4] == 'e') {
+                p += 5;
+            } else {
+                return false;
+            }
+            int delimiter = source[p++];
+            if (delimiter == ']') {
+                position = p;
+                return true;
+            }
+            if (delimiter != ',') {
+                return false;
+            }
+        }
+        return false;
     }
 
     private void prepareMember(int close, int level) {
