@@ -46,9 +46,11 @@ array delimiters, separators and whitespace between items.
 8 MiB per item. The reader reports `MAX_ITEM_BYTES` at the first excess
 byte with the item's JSON Pointer.
 
-The reader can process documents larger than 2 GiB. It decodes complete
-items directly from its input buffer. When a value spans reads or needs
-further validation, a separate buffer holds at most one encoded item.
+The reader can process documents larger than 2 GiB. It starts with a
+256-byte input buffer. After it consumes at least 256 bytes, the next
+refill uses an 8 KiB buffer. The reader decodes complete items directly
+from the input buffer. When a value spans reads or needs further
+validation, a separate buffer holds at most one encoded item.
 The existing limit on the number of entries per array still applies.
 
 The reader reuses a character buffer for strings with non-ASCII text

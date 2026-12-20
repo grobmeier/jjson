@@ -30,7 +30,7 @@ final class JsonArrayInput {
     static final BufferUnderflowException NEED_ITEM = new BufferUnderflowException();
 
     private final InputStream input;
-    private final byte[] buffer = new byte[8192];
+    private byte[] buffer = new byte[256];
     private final int maxItemBytes;
     private byte[] item;
     private int next;
@@ -105,7 +105,7 @@ final class JsonArrayInput {
         // Try the existing bytes without changing the stream position. A number can end
         // at any digit, so only accept a result when its delimiter is already visible.
         int limit = next + Math.min(available - next, maxItemBytes);
-        if (limit - next >= Long.BYTES) {
+        if (available - next >= 2) {
             cursor.useItem(buffer, next, limit, true);
             try {
                 T value = readItem.get();
@@ -216,6 +216,11 @@ final class JsonArrayInput {
 
     private int peek() throws IOException {
         if (next == available) {
+            // Only grow at a refill. A short read does not imply end of input.
+            final int streamBufferSize = 8192;
+            if (buffer.length < streamBufferSize && offset >= buffer.length) {
+                buffer = new byte[streamBufferSize];
+            }
             int read = input.read(buffer);
             if (read < 0) {
                 return -1;
