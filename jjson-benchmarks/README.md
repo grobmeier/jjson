@@ -84,6 +84,11 @@ bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p 
 | `WIDE_STRINGS` | 1,000 | 32 extra ASCII strings with short names, long text and JSON escapes |
 | `WIDE_UTF8` | 1,000 | 32 extra strings with two-, three- and four-byte UTF-8 characters and escapes |
 | `WIDE_ARRAYS` | 1,000 | 32 extra arrays with mixed scalars and nested containers |
+| `ALTERNATING` | 1,000 | Odd products have no extra fields. Even products have the 32 fields from `WIDE_VARIED`. |
+| `IRREGULAR` | 1,000 | Each product has the first 0 to 32 extra fields from `WIDE_VARIED`. A fixed seed controls the counts. |
+| `REPEATED` | 1,000 | All names contain `Standard`. IDs remain unique. |
+| `REPEATED_UTF8` | 1,000 | All names contain `Café 東京 🍎`. IDs remain unique. |
+| `EMPTY` | 1,000 | All names are empty strings. |
 | `LARGE` | 100,000 | The same shape as `ASCII` |
 
 The last three wide workloads use the same extra keys as `WIDE_VARIED`.
@@ -92,6 +97,13 @@ sizes differ. To measure how each reader skips these fields, run this command.
 
 ```bash
 bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p workload=WIDE,WIDE_VARIED,WIDE_STRINGS,WIDE_UTF8,WIDE_ARRAYS
+```
+
+To compare variable widths and selected strings, run this command.
+Use `ASCII` and `UNICODE` as controls with unique names.
+
+```bash
+bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|JjsonSession|Jackson3|DslJson)$' -p workload=ALTERNATING,IRREGULAR,REPEATED,REPEATED_UTF8,EMPTY,ASCII,UNICODE
 ```
 
 To compare allocation and time for fresh and reused readers, run this command.
