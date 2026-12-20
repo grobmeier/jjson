@@ -158,7 +158,7 @@ public class JsonCursorTest {
     @Test
     public void skipsLiteralArraysWithinTheCurrentWindowAndLimits() {
         for (String array : new String[] {"[]", "[false]", "[null,true,false]", "[true, null]",
-                "[false,0,{}]", "[true,[false,null]]"}) {
+                "[false,0,{}]", "[true,[false,null]]", "[false,  true, null]"}) {
             byte[] source = (array + ",12345678").getBytes(StandardCharsets.UTF_8);
             for (int end = array.length(); end <= source.length; end++) {
                 var cursor = new Cursor("");
@@ -231,7 +231,7 @@ public class JsonCursorTest {
     public void locatesEveryMissingOrIncorrectLiteralByte() {
         for (String word : new String[] {"true", "false", "null"}) {
             for (int i = 1; i < word.length(); i++) {
-                for (String suffix : new String[] {"", "x"}) {
+                for (String suffix : new String[] {"", "x", "x12345678"}) {
                     String token = word.substring(0, i) + suffix;
                     var selected = new Cursor(token);
                     var skipped = new Cursor(token);
