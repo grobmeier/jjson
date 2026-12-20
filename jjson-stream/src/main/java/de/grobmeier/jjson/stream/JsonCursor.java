@@ -115,10 +115,9 @@ public abstract class JsonCursor {
         return textStart < textEnd ? source[textStart] & 0xff : -1;
     }
 
-    static String keyAt(byte[] source, int start) {
-        JsonCursor key = new JsonCursor(source) {};
-        key.position = start;
-        return key.readString();
+    final String keyAt(int start) {
+        position = start;
+        return readString();
     }
 
     protected final String readString() {
@@ -687,7 +686,7 @@ public abstract class JsonCursor {
     }
 
     private JsonReadException failure(Code code, String message, int offset) {
-        return new JsonReadException(message, code, diagnosticSource(), offset, null, null, null);
+        return JsonLocation.failure(message, code, diagnosticSource(), offset, null, null, null);
     }
 
     static String tokenType(int token) {
@@ -705,14 +704,14 @@ public abstract class JsonCursor {
     private JsonReadException typeError(String expected, String message) {
         String actual = tokenType(peek());
         return actual == null ? error(message)
-                : new JsonReadException(message, Code.TYPE, diagnosticSource(), position, null, expected, actual);
+                : JsonLocation.failure(message, Code.TYPE, diagnosticSource(), position, null, expected, actual);
     }
 
     private JsonReadException memberError(Code code, String message) {
         if (textStart == 0) {
             return failure(code, message, position);
         }
-        return new JsonReadException(message, code, diagnosticSource(), textStart - 1, decodeString(true), null, null);
+        return JsonLocation.failure(message, code, diagnosticSource(), textStart - 1, decodeString(true), null, null);
     }
 
     protected final JsonReadException duplicateMember() {
@@ -724,7 +723,7 @@ public abstract class JsonCursor {
     }
 
     protected final JsonReadException missingMember(String name) {
-        return new JsonReadException("Missing required member " + name, Code.REQUIRED,
+        return JsonLocation.failure("Missing required member " + name, Code.REQUIRED,
                 diagnosticSource(), position - 1, name, null, null);
     }
 }

@@ -15,18 +15,28 @@
  */
 package de.grobmeier.jjson.stream;
 
+import de.grobmeier.jjson.stream.JsonReadException.Code;
+
 /**
  * Locate an error in the validated prefix. Keep only the offsets of active
  * keys and array indices. Decode those keys after the scan, on failure only.
  */
-final class JsonLocation {
+final class JsonLocation extends JsonCursor {
     private final int[] keys = new int[JsonCursor.MAX_DEPTH];
     private final int[] indices = new int[JsonCursor.MAX_DEPTH];
     private int depth;
     private int line = 1;
     private int column = 1;
 
-    JsonLocation(byte[] source, int end) {
+    static JsonReadException failure(String message, Code code, byte[] source, int offset,
+            String member, String expected, String actual) {
+        var location = new JsonLocation(source, offset);
+        String pointer = location.pointer(code == Code.REQUIRED || code == Code.MIN_ITEMS, member);
+        return new JsonReadException(message, code, offset, location.line, location.column, pointer, expected, actual);
+    }
+
+    private JsonLocation(byte[] source, int end) {
+        super(source);
         boolean quoted = false;
         boolean escaped = false;
         int quote = -1;
@@ -69,13 +79,13 @@ final class JsonLocation {
         }
     }
 
-    String pointer(byte[] source, boolean container, String member) {
+    private String pointer(boolean container, String member) {
         var path = new StringBuilder();
         for (int i = 0; i < depth - (container ? 1 : 0); i++) {
             if (indices[i] >= 0) {
                 path.append('/').append(indices[i]);
             } else if (keys[i] >= 0) {
-                append(path, JsonCursor.keyAt(source, keys[i]));
+                append(path, keyAt(keys[i]));
             }
         }
         if (member != null) {
@@ -86,13 +96,5 @@ final class JsonLocation {
 
     private static void append(StringBuilder path, String key) {
         path.append('/').append(key.replace("~", "~0").replace("/", "~1"));
-    }
-
-    int line() {
-        return line;
-    }
-
-    int column() {
-        return column;
     }
 }
