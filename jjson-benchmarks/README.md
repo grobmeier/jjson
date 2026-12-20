@@ -77,7 +77,8 @@ bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p 
 | `MIXED` | 1,000 | Eight prices in rotation, including signed zero, trailing zeros, exponents and large coefficients |
 | `SHUFFLED` | 1,000 | The six orders of the three ASCII fields in rotation |
 | `SPACED` | 1,000 | The ASCII fields with spaces before and after each colon |
-| `WIDE` | 1,000 | 32 additional array fields per product to skip |
+| `WIDE` | 1,000 | 32 additional fields per product, each with the value `[true,null]` |
+| `WIDE_VARIED` | 1,000 | 32 additional fields per product with booleans, nulls, numbers, escaped UTF-8 strings, objects and arrays |
 | `LARGE` | 100,000 | The same shape as `ASCII` |
 
 To compare compact field names with other orders and the fallback scanner,
@@ -86,6 +87,11 @@ run this command. JJSON creates a fresh reader for every document.
 ```bash
 bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p workload=ASCII,SHUFFLED,SPACED
 ```
+
+Use `-p workload=WIDE,WIDE_VARIED` to compare two sets of skipped fields.
+Both keep the same three product fields. The extra names in `WIDE_VARIED`
+start with the same letter as `id`. Each document has a different byte
+count, so compare readers within each workload.
 
 Use `-p workload=UNICODE,ESCAPED` to select a pair. The two encodings
 produce the same records from different byte counts. Compare time and

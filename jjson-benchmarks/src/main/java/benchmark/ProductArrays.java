@@ -49,7 +49,7 @@ public class ProductArrays {
 
     public enum Workload {
         SINGLE(1), ASCII(1000), UNICODE(1000), ESCAPED(1000), DECIMAL(1000), MIXED(1000),
-        SHUFFLED(1000), SPACED(1000), WIDE(1000), LARGE(100_000);
+        SHUFFLED(1000), SPACED(1000), WIDE(1000), WIDE_VARIED(1000), LARGE(100_000);
 
         final int count;
 
@@ -85,6 +85,12 @@ public class ProductArrays {
         if (workload == Workload.WIDE) {
             for (int i = 0; i < 32; i++) {
                 extras.append(",\"extra").append(i).append("\":[true,null]");
+            }
+        } else if (workload == Workload.WIDE_VARIED) {
+            String[] values = {"false", "null", "-12.40e+2", "\"café\\n東京\"", "{\"ok\":false}",
+                    "[1, \"two\", true]", "[]", "[false, true, null]"};
+            for (int i = 0; i < 32; i++) {
+                extras.append(",\"info").append(i).append("\":").append(values[i % values.length]);
             }
         }
         for (long id = 1; id <= workload.count; id++) {
