@@ -16,6 +16,8 @@
 package de.grobmeier.jjson.stream;
 
 import de.grobmeier.jjson.stream.JsonReadException.Code;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
@@ -27,6 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * UTF-8 tokenizer for generated readers. A cursor belongs to one read and
@@ -43,7 +47,8 @@ public abstract class JsonCursor {
 
     static final int MAX_DEPTH = 128;
 
-    private final byte[] source;
+    private byte[] source;
+    private int end;
     private final JsonReadLimits limits;
     private final byte[] closing;
     private final int[] skippedItems;
@@ -58,9 +63,25 @@ public abstract class JsonCursor {
 
     protected JsonCursor(byte[] source, JsonReadLimits limits) {
         this.source = Objects.requireNonNull(source, "source");
+        end = source.length;
         this.limits = Objects.requireNonNull(limits, "limits");
         closing = new byte[limits.maxDepth()];
         skippedItems = limits.maxArrayItems() == Integer.MAX_VALUE ? null : new int[limits.maxDepth()];
+    }
+
+    /** Drive the generated item reader with one bounded UTF-8 value at a time. */
+    protected final <T> void streamArray(InputStream input, int maxItemBytes, boolean nullable,
+            int minimum, int maximum, Supplier<T> readItem, Consumer<? super T> consumer) throws IOException {
+        new JsonArrayInput(input, maxItemBytes).read(this, nullable, minimum, arrayLimit(maximum),
+                readItem, Objects.requireNonNull(consumer, "consumer"));
+    }
+
+    final void useItem(byte[] bytes, int length) {
+        source = bytes;
+        end = length;
+        position = 0;
+        textStart = 0;
+        textEnd = 0;
     }
 
     protected static <T> List<T> copyNullableItems(List<T> values) {
@@ -122,7 +143,7 @@ public abstract class JsonCursor {
 
     protected final void finish() {
         whitespace();
-        if (position != source.length) {
+        if (position != end) {
             throw error("Unexpected data after the JSON document");
         }
     }
@@ -294,15 +315,19 @@ public abstract class JsonCursor {
         return scanQuoted(limits.maxStringLength());
     }
 
+    static long specialBytes(byte[] input, int at) {
+        long bytes = (long) ASCII_WORD.get(input, at);
+        return (bytes & BYTE_HIGH_BITS) | zeroBytes(bytes & BYTE_TOP_THREE_BITS)
+                | zeroBytes(bytes ^ BYTE_QUOTES) | zeroBytes(bytes ^ BYTE_BACKSLASHES);
+    }
+
     private boolean scanQuoted(int maxLength) {
         textStart = position;
         boolean escaped = false;
         textIsAscii = true;
-        while (position < source.length) {
-            if (position <= source.length - Long.BYTES) {
-                long bytes = (long) ASCII_WORD.get(source, position);
-                long special = (bytes & BYTE_HIGH_BITS) | zeroBytes(bytes & BYTE_TOP_THREE_BITS)
-                        | zeroBytes(bytes ^ BYTE_QUOTES) | zeroBytes(bytes ^ BYTE_BACKSLASHES);
+        while (position < end) {
+            if (position <= end - Long.BYTES) {
+                long special = specialBytes(source, position);
                 if (special == 0) {
                     position += Long.BYTES;
                     continue;
@@ -562,7 +587,7 @@ public abstract class JsonCursor {
     }
 
     private int peek() {
-        return position < source.length ? source[position] & 0xff : -1;
+        return position < end ? source[position] & 0xff : -1;
     }
 
     private int next() {
@@ -582,8 +607,8 @@ public abstract class JsonCursor {
         return new JsonReadException(message, code, source, offset, null, null, null);
     }
 
-    private JsonReadException typeError(String expected, String message) {
-        String actual = switch (peek()) {
+    static String tokenType(int token) {
+        return switch (token) {
             case '"' -> "string";
             case 't', 'f' -> "boolean";
             case 'n' -> "null";
@@ -592,6 +617,10 @@ public abstract class JsonCursor {
             case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> "number";
             default -> null;
         };
+    }
+
+    private JsonReadException typeError(String expected, String message) {
+        String actual = tokenType(peek());
         return actual == null ? error(message)
                 : new JsonReadException(message, Code.TYPE, source, position, null, expected, actual);
     }
