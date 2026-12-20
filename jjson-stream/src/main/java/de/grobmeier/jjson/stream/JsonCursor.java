@@ -690,15 +690,8 @@ public abstract class JsonCursor {
         int p = position;
         int count = 0;
         while (p <= end - Long.BYTES && count < limits.maxArrayItems()) {
-            // Little-endian prefixes for true, null and false.
-            long word = (long) ASCII_WORD.get(source, p);
-            int prefix = (int) word;
-            int length;
-            if (prefix == 0x65757274 || prefix == 0x6c6c756e) {
-                length = 4;
-            } else if (prefix == 0x736c6166 && source[p + 4] == 'e') {
-                length = 5;
-            } else {
+            int length = literalLength(p);
+            if (length == 0) {
                 break;
             }
             int delimiter = source[p + length];
@@ -711,6 +704,9 @@ public abstract class JsonCursor {
             }
             count++;
             p += length + 1;
+            while (p < end && source[p] == ' ') {
+                p++;
+            }
         }
         position = p;
         return count;
@@ -751,8 +747,25 @@ public abstract class JsonCursor {
         }
     }
 
+    private int literalLength(int p) {
+        // Little-endian prefixes for true, null and false.
+        int prefix = (int) (long) ASCII_WORD.get(source, p);
+        if (prefix == 0x65757274 || prefix == 0x6c6c756e) {
+            return 4;
+        }
+        return prefix == 0x736c6166 && source[p + 4] == 'e' ? 5 : 0;
+    }
+
     private void literal(String word) {
-        // The caller already matched the first byte.
+        // The caller already matched the first byte, which identifies the literal.
+        if (position <= end - Long.BYTES) {
+            int length = literalLength(position);
+            if (length != 0) {
+                position += length;
+                return;
+            }
+        }
+        // Keep the exact error offset for incomplete or incorrect spellings.
         position++;
         for (int i = 1; i < word.length(); i++) {
             if (!takeRaw(word.charAt(i))) {
