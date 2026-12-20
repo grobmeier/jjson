@@ -57,6 +57,7 @@ public abstract class JsonCursor {
     private boolean textIsAscii;
     private char[] decoded;
     private int decodedLength;
+    private char[] decimalChars;
 
     protected JsonCursor(byte[] source) {
         this(source, JsonReadLimits.DEFAULT);
@@ -270,8 +271,11 @@ public abstract class JsonCursor {
     }
 
     private BigDecimal parseDecimalText(int start) {
+        // The token is validated ASCII. Keep the last decoded member name intact.
+        int length = position - start;
+        decimalChars = copyAscii(decimalChars, start, length);
         try {
-            return new BigDecimal(new String(source, start, position - start, StandardCharsets.US_ASCII));
+            return new BigDecimal(decimalChars, 0, length);
         } catch (NumberFormatException failure) {
             throw failure(Code.DECIMAL_RANGE, "Number exceeds the supported decimal range", start);
         }
@@ -390,7 +394,8 @@ public abstract class JsonCursor {
         int points = length;
         char[] chars = null;
         if (capture && points <= maxLength) {
-            chars = copyAsciiPrefix(length);
+            chars = copyAscii(decoded, textStart, length);
+            decoded = chars;
         }
         boolean escaped = false;
         boolean highSurrogate = false;
@@ -442,15 +447,15 @@ public abstract class JsonCursor {
         throw error("Unterminated string");
     }
 
-    private char[] copyAsciiPrefix(int length) {
-        if (decoded == null || length > decoded.length - 2) {
-            // Reserve room for the first non-ASCII character and a short suffix.
-            decoded = new char[Math.max(64, length + Math.min(32, end - position))];
+    private char[] copyAscii(char[] buffer, int start, int length) {
+        if (buffer == null || length > buffer.length) {
+            // Reserve room for a short suffix without overflowing the input length.
+            buffer = new char[Math.max(64, length + Math.min(32, end - position))];
         }
         for (int i = 0; i < length; i++) {
-            decoded[i] = (char) source[textStart + i];
+            buffer[i] = (char) source[start + i];
         }
-        return decoded;
+        return buffer;
     }
 
     private JsonReadException lengthError() {

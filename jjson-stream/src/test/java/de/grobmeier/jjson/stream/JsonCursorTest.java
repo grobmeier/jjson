@@ -239,6 +239,42 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void preservesDecimalScaleAcrossBufferGrowthAndReuse() {
+        String[] tokens = {"1e-2", "9".repeat(64), "-" + "8".repeat(70) + ".000e+12",
+                "-0.00E+3", "7e2147483647", "1e-2147483647", "0.00100"};
+        var cursor = new Cursor(String.join(",", tokens));
+        for (int i = 0; i < tokens.length; i++) {
+            if (i != 0) {
+                cursor.expect(',');
+            }
+            assertEquals(tokens[i], new BigDecimal(tokens[i]), cursor.readDecimal());
+        }
+        cursor.finish();
+    }
+
+    @Test
+    public void decimalParsingPreservesTheLastDecodedName() {
+        var cursor = new Cursor("{\"価格🍎\":-1.2300e+12}");
+        cursor.expect('{');
+        boolean escaped = cursor.scanString();
+        cursor.expect(':');
+        assertEquals(new BigDecimal("-1.2300e+12"), cursor.readDecimal());
+        assertEquals("価格🍎", cursor.decodeString(escaped));
+        cursor.expect('}');
+        cursor.finish();
+    }
+
+    @Test
+    public void reportsDecimalRangeAtTheTokenStart() {
+        for (String token : new String[] {"1e2147483649", "1.0e-2147483647", "-1e-2147483649"}) {
+            var cursor = new Cursor("  " + token);
+            var failure = assertThrows(JsonReadException.class, cursor::readDecimal);
+            assertEquals(JsonReadException.Code.DECIMAL_RANGE, failure.getCode());
+            assertEquals(2, failure.getByteOffset());
+        }
+    }
+
+    @Test
     public void matchesBigDecimalAcrossAllShortDecimalPointPositions() {
         String digits = "9234567890123456789";
         for (int length = 1; length <= digits.length(); length++) {
