@@ -548,18 +548,15 @@ public abstract class JsonCursor {
             p += Long.BYTES;
         }
         while (p < end) {
-            int value = source[p++] & 0xff;
-            if (value == '"') {
+            int value = source[p++];
+            if (value < 0) {
+                p = utf8End(value & 0xff, p);
+            } else if (value == '"') {
                 position = p;
                 return;
-            }
-            if (value == '\\') {
+            } else if (value == '\\') {
                 position = p;
                 readEscape();
-                p = position;
-            } else if (value >= 0x80) {
-                position = p;
-                readUtf8(value);
                 p = position;
             } else if (value < 0x20) {
                 position = p;
@@ -672,39 +669,57 @@ public abstract class JsonCursor {
     }
 
     private int readUtf8(int first) {
-        if (first < 0xc2 || first > 0xf4) {
-            throw failure(Code.SYNTAX, "Invalid UTF-8 in string", position - 1);
-        }
         int p = position;
-        int second = continuationByte(p);
-        if ((first == 0xe0 && second < 0xa0) || (first == 0xed && second > 0x9f)
-                || (first == 0xf0 && second < 0x90) || (first == 0xf4 && second > 0x8f)) {
-            position = p + 1;
-            throw failure(Code.SYNTAX, "Invalid UTF-8 in string", p);
-        }
+        position = utf8End(first, p);
+        int second = source[p] & 0x3f;
         if (first < 0xe0) {
-            position = p + 1;
-            return ((first & 0x1f) << 6) | (second & 0x3f);
+            return ((first & 0x1f) << 6) | second;
         }
-        int third = continuationByte(p + 1) & 0x3f;
+        int third = source[p + 1] & 0x3f;
         if (first < 0xf0) {
-            position = p + 2;
-            return ((first & 0xf) << 12) | ((second & 0x3f) << 6) | third;
+            return ((first & 0xf) << 12) | (second << 6) | third;
         }
-        int fourth = continuationByte(p + 2) & 0x3f;
-        position = p + 3;
-        return ((first & 7) << 18) | ((second & 0x3f) << 12) | (third << 6) | fourth;
+        return ((first & 7) << 18) | (second << 12) | (third << 6) | (source[p + 2] & 0x3f);
     }
 
-    // The cursor stays on the second byte until the complete sequence is valid.
-    private int continuationByte(int at) {
+    // Validate skipped and selected strings with the same byte ranges.
+    private int utf8End(int first, int p) {
+        if (first < 0xc2 || first > 0xf4) {
+            position = p;
+            throw failure(Code.SYNTAX, "Invalid UTF-8 in string", p - 1);
+        }
+        int second = continuationByte(p, true);
+        if (first < 0xe0) {
+            return p + 1;
+        }
+        if (first < 0xf0) {
+            if ((first == 0xe0 && second < 0xa0) || (first == 0xed && second > 0x9f)) {
+                throw invalidSecond(p);
+            }
+            continuationByte(p + 1, false);
+            return p + 2;
+        }
+        if ((first == 0xf0 && second < 0x90) || (first == 0xf4 && second > 0x8f)) {
+            throw invalidSecond(p);
+        }
+        continuationByte(p + 1, false);
+        continuationByte(p + 2, false);
+        return p + 3;
+    }
+
+    private JsonReadException invalidSecond(int p) {
+        position = p + 1;
+        return failure(Code.SYNTAX, "Invalid UTF-8 in string", p);
+    }
+
+    private int continuationByte(int at, boolean second) {
         if (at == end) {
             position = at;
             throw error("Unexpected end of input");
         }
         int value = source[at] & 0xff;
         if ((value & 0xc0) != 0x80) {
-            String message = at == position ? "Invalid UTF-8 in string" : "Invalid UTF-8 continuation byte";
+            String message = second ? "Invalid UTF-8 in string" : "Invalid UTF-8 continuation byte";
             position = at + 1;
             throw failure(Code.SYNTAX, message, at);
         }
