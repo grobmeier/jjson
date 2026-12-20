@@ -82,10 +82,12 @@ public final class LargeArrayCheck {
     }
 
     public static void main(String[] args) throws IOException {
-        if (args.length != 1 || !java.util.Set.of("jjson", "jackson", "late-error").contains(args[0])) {
-            throw new IllegalArgumentException("Select jjson, jackson or late-error");
+        if (args.length != 1 || !java.util.Set.of("jjson", "jackson", "late-error", "session", "session-late-error")
+                .contains(args[0])) {
+            throw new IllegalArgumentException("Select jjson, jackson, late-error, session or session-late-error");
         }
-        boolean late = args[0].equals("late-error");
+        boolean late = args[0].endsWith("late-error");
+        var session = args[0].startsWith("session") ? ProductArrayReader.newSession() : null;
         String tail = late ? "false]" : "{\"id\":1,\"name\":\"sample\",\"price\":1.20}]";
         var sink = new Sink();
         var input = new SequenceInputStream(new ByteArrayInputStream(new byte[] {'['}),
@@ -94,6 +96,8 @@ public final class LargeArrayCheck {
         try (input) {
             if ("jackson".equals(args[0])) {
                 ProductArrays.jacksonStream(input, sink);
+            } else if (session != null) {
+                session.forEach(input, sink);
             } else {
                 ProductArrayReader.forEach(input, sink);
             }
@@ -111,6 +115,17 @@ public final class LargeArrayCheck {
             System.out.printf("Verified %s at %s, byte %d%n", error.getCode(), error.getPointer(), PREFIX);
         }
         long end = System.nanoTime();
+        if (session != null) {
+            try {
+                session.forEach(new ByteArrayInputStream("[false]".getBytes(StandardCharsets.UTF_8)), sink);
+                throw new AssertionError("Expected a type error");
+            } catch (JsonReadException error) {
+                if (error.getCode() != JsonReadException.Code.TYPE || error.getByteOffsetLong() != 1
+                        || !"/0".equals(error.getPointer()) || error.getColumnLong() != 2 || error.getLineLong() != 1) {
+                    throw error;
+                }
+            }
+        }
         System.out.printf("%s delivered %,d items, first %.3f ms, elapsed %.3f s, input %,d bytes%n",
                 args[0], sink.count, (sink.first - start) / 1e6, (end - start) / 1e9, PREFIX + tail.length());
     }
