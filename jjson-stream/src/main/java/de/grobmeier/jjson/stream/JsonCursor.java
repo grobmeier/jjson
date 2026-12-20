@@ -21,6 +21,7 @@ import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -38,7 +39,7 @@ import java.util.function.Supplier;
  * UTF-8 tokenizer for generated readers. A cursor handles one document at a time.
  */
 public abstract class JsonCursor {
-    private static final VarHandle ASCII_WORD = MethodHandles.byteArrayViewVarHandle(
+    private static final VarHandle LITTLE_ENDIAN_LONG = MethodHandles.byteArrayViewVarHandle(
             long[].class, ByteOrder.LITTLE_ENDIAN);
     // Multiplying a byte by this constant repeats it in every lane of a long.
     private static final long ONES = 0x0101010101010101L;
@@ -60,6 +61,7 @@ public abstract class JsonCursor {
     private char[] decoded;
     private int decodedLength;
     private char[] decimalChars;
+    private byte[] decimalMagnitude;
 
     protected JsonCursor(byte[] source) {
         this(source, JsonReadLimits.DEFAULT);
@@ -301,24 +303,60 @@ public abstract class JsonCursor {
             throw typeError(expected, "Expected a JSON digit");
         }
         number();
-        int digitsStart = first == '-' ? start + 1 : start;
-        if (position - digitsStart <= 18) {
-            long unscaled = 0;
-            int scale = 0;
-            for (int i = digitsStart; i < position; i++) {
-                int ch = source[i];
-                if (ch == '.') {
-                    scale = position - i - 1;
-                } else if (ch == 'e' || ch == 'E') {
+        // The token is valid. Up to 18 digits fit in a signed long and 38 fit in 127 bits.
+        int p = first == '-' ? start + 1 : start;
+        int dot = -1;
+        int digits = 0;
+        long low = 0;
+        long high = 0;
+        while (p < position) {
+            int ch = source[p];
+            if (ch == '.') {
+                dot = p;
+            } else if (ch == 'e' || ch == 'E') {
+                break;
+            } else if (++digits <= 18) {
+                low = low * 10 + (ch - '0');
+            } else {
+                if (digits > 38) {
                     return parseDecimalText(start);
-                } else {
-                    // number() validated the token. Up to 18 digits always fit in a long.
-                    unscaled = unscaled * 10 + (ch - '0');
                 }
+                // Multiply the low word by ten in two halves, then carry into high.
+                long lower = (low & 0xffff_ffffL) * 10 + (ch - '0');
+                long upper = (low >>> 32) * 10 + (lower >>> 32);
+                low = (upper << 32) | (lower & 0xffff_ffffL);
+                high = high * 10 + (upper >>> 32);
             }
-            return BigDecimal.valueOf(first == '-' ? -unscaled : unscaled, scale);
+            p++;
         }
-        return parseDecimalText(start);
+        int scale = dot < 0 ? 0 : p - dot - 1;
+        if (p < position) {
+            p++;
+            boolean negative = source[p] == '-';
+            if (negative || source[p] == '+') {
+                p++;
+            }
+            // Nine exponent digits and at most 38 fractional digits cannot overflow scale.
+            // Let the JDK apply its own range rules to larger exponents.
+            if (position - p > 9) {
+                return parseDecimalText(start);
+            }
+            int power = 0;
+            while (p < position) {
+                power = power * 10 + (source[p++] - '0');
+            }
+            scale += negative ? power : -power;
+        }
+        if (high == 0 && low >= 0) {
+            return BigDecimal.valueOf(first == '-' ? -low : low, scale);
+        }
+        // BigInteger copies the big-endian magnitude, so the next value can reuse it.
+        if (decimalMagnitude == null) {
+            decimalMagnitude = new byte[16];
+        }
+        LITTLE_ENDIAN_LONG.set(decimalMagnitude, 0, Long.reverseBytes(high));
+        LITTLE_ENDIAN_LONG.set(decimalMagnitude, 8, Long.reverseBytes(low));
+        return new BigDecimal(new BigInteger(first == '-' ? -1 : 1, decimalMagnitude), scale);
     }
 
     private BigDecimal parseDecimalText(int start) {
@@ -389,7 +427,7 @@ public abstract class JsonCursor {
     // Zero cannot match a quoted name. Defer short windows and tighter limits to scanString.
     protected final long nameWord() {
         return valueOffset() <= end - Long.BYTES && limits.maxStringLength() >= 6
-                ? (long) ASCII_WORD.get(source, position) : 0L;
+                ? (long) LITTLE_ENDIAN_LONG.get(source, position) : 0L;
     }
 
     protected final int acceptName(int length, int field) {
@@ -437,7 +475,7 @@ public abstract class JsonCursor {
 
     // Only count validated input. Leave control bytes to the CR/LF tracker.
     static int columns(byte[] input, int at) {
-        long bytes = (long) ASCII_WORD.get(input, at);
+        long bytes = (long) LITTLE_ENDIAN_LONG.get(input, at);
         if (zeroBytes(bytes & (0xe0 * ONES)) != 0) {
             return -1;
         }
@@ -451,7 +489,7 @@ public abstract class JsonCursor {
     }
 
     static long specialBytes(byte[] input, int at) {
-        long bytes = (long) ASCII_WORD.get(input, at);
+        long bytes = (long) LITTLE_ENDIAN_LONG.get(input, at);
         return (bytes & (0x80 * ONES)) | zeroBytes(bytes & (0xe0 * ONES))
                 | zeroBytes(bytes ^ ('"' * ONES)) | zeroBytes(bytes ^ ('\\' * ONES));
     }
@@ -755,7 +793,7 @@ public abstract class JsonCursor {
 
     private int literalLength(int p) {
         // Little-endian prefixes for true, null and false.
-        int prefix = (int) (long) ASCII_WORD.get(source, p);
+        int prefix = (int) (long) LITTLE_ENDIAN_LONG.get(source, p);
         if (prefix == 0x65757274 || prefix == 0x6c6c756e) {
             return 4;
         }

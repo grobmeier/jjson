@@ -109,11 +109,20 @@ Generate the reader with the matching 13-SNAPSHOT plugin and runtime.
   The caller closes each stream. The next document needs no reset.
   Values from earlier callbacks stay valid.
 - An idle session can retain up to 8 KiB each for input and item bytes,
-  4,096 characters each for decoded text and decimals, and bounded nesting
-  state. The session discards larger buffers after the call.
+  4,096 characters each for decoded text and decimals, 16 bytes for
+  decimal conversion and bounded nesting state. The session discards
+  larger buffers after the call.
 - Buffers can contain data from previous documents. Use separate sessions
   across trust boundaries. Discard the session to release its buffers.
   The session needs no close call.
+
+## Decimal values
+
+The reader preserves the value and scale of each JSON number mapped to
+`BigDecimal`. It validates the number syntax even when it skips the value.
+For coefficients with up to 38 digits and exponents with up to nine
+digits, the reader converts the validated digits directly. Larger tokens
+use the JDK decimal parser. These thresholds do not limit the input.
 
 ## Per-read limits
 
