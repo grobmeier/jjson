@@ -45,6 +45,7 @@ public abstract class JsonCursor {
     private static final long ONES = 0x0101010101010101L;
 
     static final int MAX_DEPTH = 128;
+    private static final int SHORT_STRING_LIMIT = 16;
     private static final int RETAINED_CHARS = 4096;
     private static final byte[] EMPTY = new byte[0];
 
@@ -60,6 +61,9 @@ public abstract class JsonCursor {
     private boolean textIsAscii;
     private char[] decoded;
     private int decodedLength;
+    // Keep at most one immutable string per UTF-16 length within a stream.
+    private String[] shortStrings;
+    private boolean sawStringInItem;
     private char[] decimalChars;
     private byte[] decimalMagnitude;
 
@@ -118,6 +122,9 @@ public abstract class JsonCursor {
                 array.read(input, this, nullable, minimum, max, readItem, consumer);
             } finally {
                 array.reset();
+                if (shortStrings != null) {
+                    Arrays.fill(shortStrings, null);
+                }
                 // The cursor can still reference the last framed item.
                 useItem(EMPTY, 0, 0, false);
                 textIsAscii = false;
@@ -135,6 +142,7 @@ public abstract class JsonCursor {
 
     final void useItem(byte[] bytes, int start, int limit, boolean partial) {
         source = bytes;
+        sawStringInItem = false;
         position = start;
         end = limit;
         this.partial = partial;
@@ -183,7 +191,40 @@ public abstract class JsonCursor {
         if (!take('"')) {
             throw typeError("string", "Expected a string");
         }
-        return decodeString(scanQuoted(maxLength, true));
+        boolean escaped = scanQuoted(maxLength, true);
+        int size = decodedLength < 0 ? textEnd - textStart : decodedLength;
+        if (size == 0) {
+            return "";
+        }
+        // Avoid the table for simple streams with one ASCII string per item.
+        // Validate every token before considering a previously decoded value.
+        if (!partial || size > SHORT_STRING_LIMIT) {
+            return decodeString(escaped);
+        }
+        if (shortStrings == null) {
+            if (decodedLength < 0 && !sawStringInItem) {
+                sawStringInItem = true;
+                return decodeString(escaped);
+            }
+            shortStrings = new String[SHORT_STRING_LIMIT];
+        }
+        String previous = shortStrings[size - 1];
+        if (previous != null && sameText(previous)) {
+            return previous;
+        }
+        return shortStrings[size - 1] = decodeString(escaped);
+    }
+
+    private boolean sameText(String previous) {
+        if (decodedLength < 0) {
+            return matches(previous);
+        }
+        for (int i = 0; i < decodedLength; i++) {
+            if (previous.charAt(i) != decoded[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     protected final boolean takeNull() {

@@ -65,6 +65,63 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void selectedStringsKeepTheirValuesAcrossEqualLengthsAndEscapes() {
+        var cursor = new Cursor("");
+        var values = new java.util.ArrayList<String>();
+        String[] tokens = {"", "x", "é", "x", "\\u0078", "xy", "😀", "\\ud83d\\ude00", "xy",
+                "abcde123", "abcde124", "zbcde124", "zbcde124", "z\\u0062cde124",
+                "abcdefghijklmnop", "abcdefghijklmnopq", "abcdefghijklmnop"};
+        byte[] buffer = new byte[64];
+        for (String token : tokens) {
+            byte[] data = ("\"" + token + "\"").getBytes(StandardCharsets.UTF_8);
+            System.arraycopy(data, 0, buffer, 0, data.length);
+            cursor.useItem(buffer, 0, data.length, true);
+            values.add(cursor.readString());
+            cursor.finish();
+        }
+        assertEquals(java.util.List.of("", "x", "é", "x", "x", "xy", "😀", "😀", "xy",
+                "abcde123", "abcde124", "zbcde124", "zbcde124", "zbcde124",
+                "abcdefghijklmnop", "abcdefghijklmnopq", "abcdefghijklmnop"), values);
+    }
+
+    @Test
+    public void selectedStringsWithTheSameLengthCanChangeInEveryItem() {
+        var cursor = new Cursor("");
+        for (int length : new int[] {1, 8, 15, 16, 17}) {
+            String prefix = "a".repeat(length - 1);
+            String first = prefix + "x";
+            String next = prefix + "z";
+            byte[] data = ("\"" + first + "\",\"" + next + "\",\"" + next + "\",\"" + first + "\"")
+                    .getBytes(StandardCharsets.UTF_8);
+            cursor.useItem(data, 0, data.length, true);
+            assertEquals(first, cursor.readString());
+            cursor.expect(',');
+            assertEquals(next, cursor.readString());
+            cursor.expect(',');
+            assertEquals(next, cursor.readString());
+            cursor.expect(',');
+            assertEquals(first, cursor.readString());
+            cursor.finish();
+        }
+    }
+
+    @Test
+    public void repeatedStringsStillCheckTheCurrentLengthBounds() {
+        var cursor = new Cursor("");
+        byte[] source = "\"a😀\"".getBytes(StandardCharsets.UTF_8);
+        cursor.useItem(source, 0, source.length, true);
+        assertEquals("a😀", cursor.readSizedString(2, 2));
+        cursor.useItem(source, 0, source.length, true);
+        assertThrows(java.nio.BufferUnderflowException.class, () -> cursor.readSizedString(0, 1));
+        cursor.useItem(source, 0, source.length, false);
+        assertEquals(JsonReadException.Code.MAX_LENGTH,
+                assertThrows(JsonReadException.class, () -> cursor.readSizedString(0, 1)).getCode());
+        cursor.useItem(source, 0, source.length, false);
+        assertEquals(JsonReadException.Code.MIN_LENGTH,
+                assertThrows(JsonReadException.class, () -> cursor.readSizedString(3, 5)).getCode());
+    }
+
+    @Test
     public void decodesMixedStringsAndKeepsEarlierResultsIndependent() {
         String prefix = "A".repeat(257);
         String encoded = prefix + "é\\t東京\\uD83C\\udf4e🍎\\\"\\\\\\/\\b\\f\\n\\r\\u0000";
