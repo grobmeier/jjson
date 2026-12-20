@@ -32,7 +32,7 @@ final class JsonArrayInput {
     static final BufferUnderflowException NEED_BYTES = new BufferUnderflowException();
 
     private static final int BUFFER_SIZE = 8192;
-    private final InputStream input;
+    private InputStream input;
     private byte[] buffer = new byte[256];
     private final int maxItemBytes;
     private byte[] item;
@@ -44,16 +44,28 @@ final class JsonArrayInput {
     private long column = 1;
     private boolean afterCR;
 
-    JsonArrayInput(InputStream input, int maxItemBytes) {
-        this.input = Objects.requireNonNull(input, "input");
+    JsonArrayInput(int maxItemBytes) {
         if (maxItemBytes < 1) {
             throw new IllegalArgumentException("maxItemBytes must be positive");
         }
         this.maxItemBytes = maxItemBytes;
     }
 
-    <T> void read(JsonCursor cursor, boolean nullable, int min, int max,
+    void reset() {
+        input = null;
+        next = available = 0;
+        offset = 0;
+        line = column = 1;
+        afterCR = eof = false;
+        if (item != null && item.length > BUFFER_SIZE) {
+            item = null;
+        }
+    }
+
+    <T> void read(InputStream input, JsonCursor cursor, boolean nullable, int min, int max,
             Supplier<T> readItem, Consumer<? super T> consumer) throws IOException {
+        this.input = Objects.requireNonNull(input, "input");
+        Objects.requireNonNull(consumer, "consumer");
         int first = nonSpace();
         if (nullable && first == 'n') {
             for (int i = 0; i < 4; i++) {
