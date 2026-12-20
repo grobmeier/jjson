@@ -129,6 +129,23 @@ The times include JVM class loading and initialisation during the read.
 Use these runs to check bounded memory and delivery. Use JMH for timing
 comparisons after warmup.
 
+## Decimal conversion and skipped numbers
+
+Each operation reads an in-memory array of 1,000 numbers with a fresh
+JJSON cursor. The `read` method passes each exact `BigDecimal` to JMH.
+The `skip` method validates each token without constructing a decimal.
+Both methods check separators and the end of the document. These
+measurements exclude field matching, record construction and stream I/O.
+
+`SHORT` covers integers and short fractions. `EXPONENT` includes signed
+exponents and trailing zeros. `LONG` includes coefficients beyond the
+range of a signed long and values with more than 38 digits.
+Setup compares every decoded value and scale with the JDK constructor.
+
+```bash
+bash jjson-benchmarks/run.sh 'benchmark.Numbers.*'
+```
+
 ## Product validation
 
 Run this comparison without downloading the CycloneDX fixtures.
