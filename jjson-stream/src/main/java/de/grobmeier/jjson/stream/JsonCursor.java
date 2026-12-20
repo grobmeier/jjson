@@ -30,12 +30,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * UTF-8 tokenizer for generated readers. A cursor belongs to one read and
- * keeps the input bytes until that read finishes.
+ * UTF-8 tokenizer for generated readers. A cursor handles one document at a time.
  */
 public abstract class JsonCursor {
     private static final VarHandle ASCII_WORD = MethodHandles.byteArrayViewVarHandle(
@@ -44,6 +44,8 @@ public abstract class JsonCursor {
     private static final long ONES = 0x0101010101010101L;
 
     static final int MAX_DEPTH = 128;
+    private static final int RETAINED_CHARS = 4096;
+    private static final byte[] EMPTY = new byte[0];
 
     private byte[] source;
     private int end;
@@ -69,11 +71,64 @@ public abstract class JsonCursor {
         this.limits = Objects.requireNonNull(limits, "limits");
     }
 
-    /** Drive the generated item reader with one bounded UTF-8 value at a time. */
+    /**
+     * Read one root array and deliver each validated item in order.
+     *
+     * @param <T> the array element type
+     * @param input the caller's UTF-8 stream
+     * @param maxItemBytes maximum encoded size of one item in bytes
+     * @param nullable whether the root itself can be null
+     * @param minimum minimum item count from the schema
+     * @param maximum maximum item count from the schema
+     * @param readItem reads the current item from this cursor
+     * @param consumer receives each item on the calling thread
+     * @throws IOException if the stream fails
+     */
     protected final <T> void streamArray(InputStream input, int maxItemBytes, boolean nullable,
             int minimum, int maximum, Supplier<T> readItem, Consumer<? super T> consumer) throws IOException {
-        new JsonArrayInput(input, maxItemBytes).read(this, nullable, minimum, arrayLimit(maximum),
-                readItem, Objects.requireNonNull(consumer, "consumer"));
+        Objects.requireNonNull(input, "input");
+        new JsonArrayInput(maxItemBytes).read(input, this, nullable, minimum, arrayLimit(maximum), readItem, consumer);
+    }
+
+    /**
+     * Bind the item reader once. The generated factory dedicates this cursor
+     * to the returned session for its entire lifetime.
+     *
+     * @param <T> the array element type
+     * @param maxItemBytes maximum encoded size of one item in bytes
+     * @param nullable whether the root itself can be null
+     * @param minimum minimum item count from the schema
+     * @param maximum maximum item count from the schema
+     * @param readItem reads the current item from this cursor
+     * @return a session that accepts one read at a time
+     * @throws IllegalArgumentException if the item size limit is not positive
+     */
+    protected final <T> JsonArraySession<T> arraySession(int maxItemBytes, boolean nullable,
+            int minimum, int maximum, Supplier<T> readItem) {
+        var array = new JsonArrayInput(maxItemBytes);
+        var active = new AtomicBoolean();
+        int max = arrayLimit(maximum);
+        return (input, consumer) -> {
+            if (!active.compareAndSet(false, true)) {
+                throw new IllegalStateException("A read is already active on this session");
+            }
+            try {
+                array.read(input, this, nullable, minimum, max, readItem, consumer);
+            } finally {
+                array.reset();
+                // The cursor can still reference the last framed item.
+                useItem(EMPTY, 0, 0, false);
+                textIsAscii = false;
+                decodedLength = -1;
+                if (decoded != null && decoded.length > RETAINED_CHARS) {
+                    decoded = null;
+                }
+                if (decimalChars != null && decimalChars.length > RETAINED_CHARS) {
+                    decimalChars = null;
+                }
+                active.set(false);
+            }
+        };
     }
 
     final void useItem(byte[] bytes, int start, int limit, boolean partial) {
