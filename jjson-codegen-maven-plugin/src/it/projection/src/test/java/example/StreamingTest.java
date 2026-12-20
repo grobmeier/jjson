@@ -148,9 +148,34 @@ public class StreamingTest {
     }
 
     @Test
+    public void startsSmallAndGrowsOnlyBetweenReads() throws IOException {
+        for (int padding : new int[] {0, 250, 255, 256, 257, 9000}) {
+            String text = "[" + " ".repeat(padding) + "0,5,10]";
+            var requests = new ArrayList<Integer>();
+            var source = new ByteArrayInputStream(bytes(text)) {
+                @Override
+                public int available() {
+                    throw new AssertionError("The reader must not rely on available()");
+                }
+
+                @Override
+                public int read(byte[] b, int off, int len) {
+                    requests.add(len);
+                    return super.read(b, off, len);
+                }
+            };
+            var scores = new ArrayList<Long>();
+            ScoresReader.forEach(source, scores::add);
+            assertEquals(List.of(0L, 5L, 10L), scores);
+            assertEquals(256, (int) requests.get(0));
+            assertEquals(padding == 0 ? 256 : 8192, (int) requests.get(requests.size() - 1));
+        }
+    }
+
+    @Test
     public void keepsUtf8AndEscapesAtBlockAndBufferBoundaries() throws IOException {
         String prefix = "[{\"address\":{\"city\":\"";
-        for (int end : new int[] {256, 8192, 16384}) {
+        for (int end : new int[] {256, 256 + 8192, 256 + 16384}) {
             for (int adjustment = -8; adjustment < 8; adjustment++) {
                 String city = "a".repeat(end - prefix.length() + adjustment) + "🍎,]\\\"\\\\";
                 String text = prefix + city + "\"}},{\"address\":null}]";
