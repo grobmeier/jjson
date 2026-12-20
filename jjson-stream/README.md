@@ -46,10 +46,12 @@ array delimiters, separators and whitespace between items.
 8 MiB per item. The reader reports `MAX_ITEM_BYTES` at the first excess
 byte with the item's JSON Pointer.
 
-The reader buffers one encoded item and uses a fixed input buffer. It
-can process documents larger than 2 GiB. Memory use also depends on the
-decoded item and any data the consumer retains. The existing limit on
-the number of entries per array still applies.
+The reader can decode complete items directly from its input buffer.
+It uses a separate buffer for at most one encoded item when a value
+spans reads or needs further validation. It can process documents
+larger than 2 GiB. Memory use also depends on the decoded item and any
+data the consumer retains. The existing limit on the number of entries
+per array still applies.
 
 - The caller opens and closes the stream. The reader can read ahead.
 - Callbacks run in order on the calling thread after the item passes

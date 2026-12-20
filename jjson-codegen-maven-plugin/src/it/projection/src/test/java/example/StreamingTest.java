@@ -38,10 +38,14 @@ import static org.junit.Assert.fail;
 
 public class StreamingTest {
     private static InputStream chunks(String text) {
+        return chunks(text, 1);
+    }
+
+    private static InputStream chunks(String text, int size) {
         return new ByteArrayInputStream(bytes(text)) {
             @Override
             public int read(byte[] b, int off, int len) {
-                return super.read(b, off, Math.min(1, len));
+                return super.read(b, off, Math.min(size, len));
             }
 
             @Override
@@ -49,6 +53,56 @@ public class StreamingTest {
                 fail("Reader closed the supplied stream");
             }
         };
+    }
+
+    @Test
+    public void deliversEachRecordOnceWhenTheInputWindowEndsInsideAnItem() throws IOException {
+        String text = """
+                [{"address":{"city":"Fünf 🍎, ] \\u0041"}},\r
+                 {"address":null,"previous":{"city":"Oslo"}},null]
+                """;
+        var expected = ContactsReader.read(bytes(text));
+        for (int size = 1; size <= bytes(text).length; size++) {
+            var actual = new ArrayList<ContactsReader.Contact>();
+            ContactsReader.forEach(chunks(text, size), actual::add);
+            assertEquals("chunk size " + size, expected, actual);
+        }
+    }
+
+    @Test
+    public void waitsForTheFullNumberAndItsDelimiter() throws IOException {
+        String text = "[5.0000000000e0,1.0000000000e1,0]";
+        for (int size = 1; size <= text.length(); size++) {
+            var scores = new ArrayList<Long>();
+            ScoresReader.forEach(chunks(text, size), scores::add);
+            assertEquals(List.of(5L, 10L, 0L), scores);
+        }
+        var failure = assertThrows(JsonReadException.class, () ->
+                ScoresReader.forEach(chunks(text, 64), JsonReadLimits.DEFAULT, 8, ignored -> fail()));
+        assertEquals(Code.MAX_ITEM_BYTES, failure.getCode());
+        assertEquals(9, failure.getByteOffset());
+
+        var invalid = assertThrows(JsonReadException.class, () ->
+                ScoresReader.forEach(chunks("[5.0000000e1]", 10), ignored -> fail()));
+        assertEquals(Code.ENUM, invalid.getCode());
+        assertEquals("/0", invalid.getPointer());
+    }
+
+    @Test
+    public void keepsAbsoluteLocationsAfterDirectAndSplitReads() {
+        String first = "{\"address\":{\"city\":\"12345678東京 🍎\"}}";
+        for (String invalid : List.of("{\"address\":{\"city\":false}}", "{\"address\":null,\"address\":null}",
+                "{\"previous\":null}", "{\"address\":{\"city\":\"\\x\"}}")) {
+            String text = "[" + first + ",\r\n" + first + ", " + invalid + "]";
+            var expected = assertThrows(JsonReadException.class, () -> ContactsReader.read(bytes(text)));
+            for (int size : new int[] {8, 29, 48, 64, 97, 8192}) {
+                var delivered = new ArrayList<ContactsReader.Contact>();
+                var actual = assertThrows(JsonReadException.class, () ->
+                        ContactsReader.forEach(chunks(text, size), delivered::add));
+                assertEquals(2, delivered.size());
+                compare(expected, actual);
+            }
+        }
     }
 
     @Test
@@ -105,11 +159,15 @@ public class StreamingTest {
         String item = "{\"🍎\":1}";
         int size = bytes(item).length;
         PricesReader.forEach(chunks("[  " + item + "  ]"), JsonReadLimits.DEFAULT, size, value -> {});
+        PricesReader.forEach(chunks("[  " + item + "  ]", 64), JsonReadLimits.DEFAULT, size, value -> {});
         var large = assertThrows(JsonReadException.class, () -> PricesReader.forEach(
                 chunks("[  " + item + "  ]"), JsonReadLimits.DEFAULT, size - 1, value -> fail()));
         assertEquals(Code.MAX_ITEM_BYTES, large.getCode());
         assertEquals("/0", large.getPointer());
         assertEquals(3 + size - 1, large.getByteOffsetLong());
+        var buffered = assertThrows(JsonReadException.class, () -> PricesReader.forEach(
+                chunks("[  " + item + "  ]", 64), JsonReadLimits.DEFAULT, size - 1, value -> fail()));
+        compare(large, buffered);
         assertThrows(IllegalArgumentException.class, () ->
                 ScoresReader.forEach(chunks("[]"), JsonReadLimits.DEFAULT, 0, value -> fail()));
 

@@ -18,6 +18,7 @@ package de.grobmeier.jjson.stream;
 import de.grobmeier.jjson.stream.JsonReadException.Code;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.BufferUnderflowException;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -25,6 +26,9 @@ import java.util.function.Supplier;
 
 /** Frame root array items. The generated cursor validates each item and owns its result. */
 final class JsonArrayInput {
+    // Internal signal only. A split token needs no stack trace or user-visible error.
+    static final BufferUnderflowException NEED_ITEM = new BufferUnderflowException();
+
     private final InputStream input;
     private final byte[] buffer = new byte[8192];
     private final int maxItemBytes;
@@ -42,7 +46,6 @@ final class JsonArrayInput {
             throw new IllegalArgumentException("maxItemBytes must be positive");
         }
         this.maxItemBytes = maxItemBytes;
-        item = new byte[Math.min(256, maxItemBytes)];
     }
 
     <T> void read(JsonCursor cursor, boolean nullable, int min, int max,
@@ -99,11 +102,50 @@ final class JsonArrayInput {
     }
 
     private <T> T readValue(JsonCursor cursor, Supplier<T> readItem, int index) throws IOException {
+        // Try the existing bytes without changing the stream position. A number can end
+        // at any digit, so only accept a result when its delimiter is already visible.
+        int limit = next + Math.min(available - next, maxItemBytes);
+        if (limit - next >= Long.BYTES) {
+            cursor.useItem(buffer, next, limit, true);
+            try {
+                T value = readItem.get();
+                int end = cursor.itemEnd();
+                if (end < available && (buffer[end] == ',' || buffer[end] == ']' || space(buffer[end]))) {
+                    advanceTo(end);
+                    return value;
+                }
+            } catch (BufferUnderflowException incomplete) {
+                if (incomplete != NEED_ITEM) {
+                    throw incomplete;
+                }
+                // Retry from the original position, including for errors that need an item-relative pointer.
+            }
+        }
+        return readFramed(cursor, readItem, index);
+    }
+
+    private void advanceTo(int end) {
+        while (next < end) {
+            if (next <= end - Long.BYTES && JsonCursor.plainAscii(buffer, next)) {
+                next += Long.BYTES;
+                offset += Long.BYTES;
+                column += Long.BYTES;
+                afterCR = false;
+            } else {
+                advance(buffer[next] & 0xff);
+            }
+        }
+    }
+
+    private <T> T readFramed(JsonCursor cursor, Supplier<T> readItem, int index) throws IOException {
+        if (item == null) {
+            item = new byte[Math.min(256, maxItemBytes)];
+        }
         long start = offset;
         long startLine = line;
         long startColumn = column;
         int length = frame(index);
-        cursor.useItem(item, length);
+        cursor.useItem(item, 0, length, false);
         try {
             T value = readItem.get();
             cursor.finish();

@@ -49,6 +49,7 @@ public abstract class JsonCursor {
 
     private byte[] source;
     private int end;
+    private boolean partial;
     private final JsonReadLimits limits;
     private final byte[] closing;
     private final int[] skippedItems;
@@ -76,12 +77,17 @@ public abstract class JsonCursor {
                 readItem, Objects.requireNonNull(consumer, "consumer"));
     }
 
-    final void useItem(byte[] bytes, int length) {
+    final void useItem(byte[] bytes, int start, int limit, boolean partial) {
         source = bytes;
-        end = length;
-        position = 0;
+        position = start;
+        end = limit;
+        this.partial = partial;
         textStart = 0;
         textEnd = 0;
+    }
+
+    final int itemEnd() {
+        return position;
     }
 
     protected static <T> List<T> copyNullableItems(List<T> values) {
@@ -333,6 +339,11 @@ public abstract class JsonCursor {
     protected final boolean scanString() {
         expect('"');
         return scanQuoted(limits.maxStringLength());
+    }
+
+    static boolean plainAscii(byte[] input, int at) {
+        long bytes = (long) ASCII_WORD.get(input, at);
+        return ((bytes & BYTE_HIGH_BITS) | zeroBytes(bytes & BYTE_TOP_THREE_BITS)) == 0;
     }
 
     static long specialBytes(byte[] input, int at) {
@@ -623,8 +634,16 @@ public abstract class JsonCursor {
         return failure(Code.SYNTAX, message, position);
     }
 
+    private byte[] diagnosticSource() {
+        // A window can end inside any token. Diagnose only after framing the complete item.
+        if (partial) {
+            throw JsonArrayInput.NEED_ITEM;
+        }
+        return source;
+    }
+
     private JsonReadException failure(Code code, String message, int offset) {
-        return new JsonReadException(message, code, source, offset, null, null, null);
+        return new JsonReadException(message, code, diagnosticSource(), offset, null, null, null);
     }
 
     static String tokenType(int token) {
@@ -642,14 +661,14 @@ public abstract class JsonCursor {
     private JsonReadException typeError(String expected, String message) {
         String actual = tokenType(peek());
         return actual == null ? error(message)
-                : new JsonReadException(message, Code.TYPE, source, position, null, expected, actual);
+                : new JsonReadException(message, Code.TYPE, diagnosticSource(), position, null, expected, actual);
     }
 
     private JsonReadException memberError(Code code, String message) {
         if (textStart == 0) {
             return failure(code, message, position);
         }
-        return new JsonReadException(message, code, source, textStart - 1, decodeString(true), null, null);
+        return new JsonReadException(message, code, diagnosticSource(), textStart - 1, decodeString(true), null, null);
     }
 
     protected final JsonReadException duplicateMember() {
@@ -662,6 +681,6 @@ public abstract class JsonCursor {
 
     protected final JsonReadException missingMember(String name) {
         return new JsonReadException("Missing required member " + name, Code.REQUIRED,
-                source, position - 1, name, null, null);
+                diagnosticSource(), position - 1, name, null, null);
     }
 }
