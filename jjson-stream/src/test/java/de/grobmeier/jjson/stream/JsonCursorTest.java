@@ -182,6 +182,26 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void preservesLargeStreamLocationsAcrossSerialization() throws Exception {
+        long offset = 2L * Integer.MAX_VALUE + 9;
+        var failure = new JsonReadException("Unexpected token", JsonReadException.Code.SYNTAX,
+                offset, 1L + Integer.MAX_VALUE, Integer.MAX_VALUE, "/12", null, null);
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new ObjectOutputStream(bytes)) {
+            out.writeObject(failure);
+        }
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            var restored = (JsonReadException) in.readObject();
+            assertEquals(offset, restored.getByteOffsetLong());
+            assertEquals(1L + Integer.MAX_VALUE, restored.getLineLong());
+            assertEquals(Integer.MAX_VALUE, restored.getColumn());
+            assertEquals("/12", restored.getPointer());
+            assertThrows(ArithmeticException.class, restored::getByteOffset);
+            assertThrows(ArithmeticException.class, restored::getLine);
+        }
+    }
+
+    @Test
     public void preservesFailureDetailsAcrossSerialization() throws Exception {
         var cursor = new Cursor("\"é\"!");
         cursor.readString();
