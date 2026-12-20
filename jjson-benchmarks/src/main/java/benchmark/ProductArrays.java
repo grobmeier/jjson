@@ -20,6 +20,7 @@ import benchmark.generated.ProductArrayReader.Product;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
+import de.grobmeier.jjson.stream.JsonArraySession;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -62,6 +63,7 @@ public class ProductArrays {
     public Workload workload;
 
     private final DslProducts dsl = new DslProducts();
+    private final JsonArraySession<Product> session = ProductArrayReader.newSession();
     private byte[] bytes;
 
     @Setup
@@ -119,6 +121,13 @@ public class ProductArrays {
         if (!expected.equals(streamed)) {
             throw new IllegalStateException("JJSON stream mismatch for " + workload);
         }
+        for (int pass = 0; pass < 2; pass++) {
+            streamed.clear();
+            session.forEach(new ByteArrayInputStream(bytes), streamed::add);
+            if (!expected.equals(streamed)) {
+                throw new IllegalStateException("JJSON session mismatch for " + workload);
+            }
+        }
         streamed.clear();
         jacksonStream(new ByteArrayInputStream(bytes), streamed::add);
         if (!expected.equals(streamed)) {
@@ -152,6 +161,11 @@ public class ProductArrays {
             require(parser.nextToken(), null);
             return List.copyOf(products);
         }
+    }
+
+    @Benchmark
+    public void streamJjsonSession(Blackhole results) throws IOException {
+        session.forEach(new ByteArrayInputStream(bytes), results::consume);
     }
 
     @Benchmark

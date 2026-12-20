@@ -45,7 +45,8 @@ compare the following readers.
 
 | Method | Reader |
 | --- | --- |
-| `streamJjson` | Generated JJSON reader |
+| `streamJjson` | Fresh generated JJSON reader |
+| `streamJjsonSession` | One generated JJSON session per benchmark thread |
 | `streamJackson` | Jackson Core 2.21.7 |
 | `streamJackson3` | Jackson Core 3.3.1 |
 | `streamDslJson` | DSL-JSON 2.1.0 |
@@ -53,7 +54,8 @@ compare the following readers.
 Each callback operation opens a fresh `ByteArrayInputStream` and sends
 each product to a JMH blackhole. Jackson reuses a factory and creates a
 parser per document. DSL-JSON reuses a reader per benchmark thread and
-binds it to each stream with `process`. JJSON creates a cursor per read.
+binds it to each stream with `process`. The JJSON session benchmark excludes
+session creation. Setup checks two consecutive reads using the same session.
 The comparison covers these streaming APIs on valid inputs. It does
 not measure object mapping with Jackson Databind or DSL-JSON code generation.
 
@@ -81,6 +83,12 @@ bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p 
 | `WIDE_VARIED` | 1,000 | 32 additional fields per product with booleans, nulls, numbers, escaped UTF-8 strings, objects and arrays |
 | `LARGE` | 100,000 | The same shape as `ASCII` |
 
+To compare allocation and time for fresh and reused readers, run this command.
+
+```bash
+bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|JjsonSession|Jackson3|DslJson)$' -p workload=SINGLE,ASCII,WIDE_VARIED
+```
+
 To compare compact field names with other orders and the fallback scanner,
 run this command. JJSON creates a fresh reader for every document.
 
@@ -105,7 +113,7 @@ It generates the input lazily and needs no fixture files.
 
 ```bash
 classpath='jjson-benchmarks/target/classes:jjson-benchmarks/target/dependency/*'
-for mode in jjson jackson late-error; do
+for mode in jjson jackson late-error session session-late-error; do
   java -Xms32m -Xmx32m -cp "$classpath" benchmark.LargeArrayCheck "$mode"
 done
 ```
@@ -114,6 +122,9 @@ The valid array contains 32,769 products. Each of the first 32,768 has
 a 64 KiB ASCII string to skip. The check verifies the first callback
 before the end of the input, the number of records and every value.
 `late-error` checks how JJSON reports an invalid final item after 2 GiB.
+The two session modes repeat the success and late failure checks. Each
+mode then uses the same session to check that the next document starts
+with fresh coordinates.
 The times include JVM class loading and initialisation during the read.
 Use these runs to check bounded memory and delivery. Use JMH for timing
 comparisons after warmup.
