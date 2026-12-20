@@ -275,6 +275,26 @@ public abstract class JsonCursor {
     }
 
     protected final long readInteger() {
+        whitespace();
+        // Up to 18 digits fit in a long. Let the existing exact conversion handle
+        // larger tokens, fractions, exponents and malformed input.
+        int i = position;
+        boolean negative = i < end && source[i] == '-';
+        if (negative) {
+            i++;
+        }
+        int start = i;
+        long value = 0;
+        while (i < end && source[i] >= '0' && source[i] <= '9') {
+            if (i - start == 18 || (i > start && source[start] == '0')) {
+                return readInteger(null, false, null, false);
+            }
+            value = value * 10 + (source[i++] - '0');
+        }
+        if (i > start && (i == end || (source[i] != '.' && source[i] != 'e' && source[i] != 'E'))) {
+            position = i;
+            return negative ? -value : value;
+        }
         return readInteger(null, false, null, false);
     }
 

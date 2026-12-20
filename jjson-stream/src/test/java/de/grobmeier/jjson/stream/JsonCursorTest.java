@@ -158,6 +158,34 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void readsPlainIntegersAndPreservesExactFallbackRules() {
+        for (String token : new String[] {"0", "-0", "7", "-123456789012345678", "999999999999999999",
+                "1234567890123456789", "-9223372036854775808", "9223372036854775807",
+                "1.00", "1.01e2", "1000E-2", "-0.0000"}) {
+            var input = new Cursor(" \n" + token + ",42");
+            assertEquals(token, new BigDecimal(token).longValueExact(), input.readInteger());
+            input.expect(',');
+            assertEquals(42L, input.readInteger());
+            input.finish();
+        }
+        for (String token : new String[] {"01", "-01", "-", "+1", "1e", "1.1", "10e-2",
+                "false", "9223372036854775808", "-9223372036854775809"}) {
+            var expected = assertThrows(JsonReadException.class, () -> {
+                var input = new Cursor(token);
+                input.readInteger(null, false, null, false);
+                input.finish();
+            });
+            var actual = assertThrows(JsonReadException.class, () -> {
+                var input = new Cursor(token);
+                input.readInteger();
+                input.finish();
+            });
+            assertEquals(token, expected.getCode(), actual.getCode());
+            assertEquals(token, expected.getByteOffset(), actual.getByteOffset());
+        }
+    }
+
+    @Test
     public void preservesIntegerRangeAndBoundDiagnostics() {
         assertEquals(Long.MAX_VALUE, new Cursor("9223372036854775807").readInteger());
         assertEquals(Long.MIN_VALUE, new Cursor("-9223372036854775808").readInteger());
