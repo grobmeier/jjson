@@ -75,8 +75,17 @@ bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p 
 | `ESCAPED` | 1,000 | The same names as `UNICODE` with JSON escapes |
 | `DECIMAL` | 1,000 | The same 26-digit coefficient with a negative exponent |
 | `MIXED` | 1,000 | Eight prices in rotation, including signed zero, trailing zeros, exponents and large coefficients |
+| `SHUFFLED` | 1,000 | The six orders of the three ASCII fields in rotation |
+| `SPACED` | 1,000 | The ASCII fields with spaces before and after each colon |
 | `WIDE` | 1,000 | 32 additional array fields per product to skip |
 | `LARGE` | 100,000 | The same shape as `ASCII` |
+
+To compare compact field names with other orders and the fallback scanner,
+run this command. JJSON creates a fresh reader for every document.
+
+```bash
+bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p workload=ASCII,SHUFFLED,SPACED
+```
 
 Use `-p workload=UNICODE,ESCAPED` to select a pair. The two encodings
 produce the same records from different byte counts. Compare time and

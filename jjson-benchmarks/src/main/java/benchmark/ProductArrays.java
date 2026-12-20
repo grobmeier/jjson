@@ -49,7 +49,7 @@ public class ProductArrays {
 
     public enum Workload {
         SINGLE(1), ASCII(1000), UNICODE(1000), ESCAPED(1000), DECIMAL(1000), MIXED(1000),
-        WIDE(1000), LARGE(100_000);
+        SHUFFLED(1000), SPACED(1000), WIDE(1000), LARGE(100_000);
 
         final int count;
 
@@ -90,8 +90,19 @@ public class ProductArrays {
         for (long id = 1; id <= workload.count; id++) {
             String price = prices[(int) ((id - 1) % prices.length)];
             expected.add(new Product(id, prefix + id, new BigDecimal(price)));
-            input.add("{\"id\":" + id + ",\"name\":\"" + encoded + id
-                    + "\",\"price\":" + price + extras + "}");
+            String colon = workload == Workload.SPACED ? " : " : ":";
+            String key = "\"id\"" + colon + id;
+            String name = "\"name\"" + colon + "\"" + encoded + id + "\"";
+            String amount = "\"price\"" + colon + price;
+            String fields = workload == Workload.SHUFFLED ? switch ((int) (id % 6)) {
+                case 0 -> String.join(",", key, name, amount);
+                case 1 -> String.join(",", name, amount, key);
+                case 2 -> String.join(",", amount, key, name);
+                case 3 -> String.join(",", key, amount, name);
+                case 4 -> String.join(",", amount, name, key);
+                default -> String.join(",", name, key, amount);
+            } : String.join(",", key, name, amount);
+            input.add("{" + fields + extras + "}");
         }
         bytes = input.toString().getBytes(StandardCharsets.UTF_8);
         if (!expected.equals(jjson()) || !expected.equals(jackson())) {
