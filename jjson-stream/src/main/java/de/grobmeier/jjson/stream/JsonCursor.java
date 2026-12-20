@@ -504,11 +504,10 @@ public abstract class JsonCursor {
 
     private void skipString() {
         expect('"');
-        int stop = shortStringEnd(position);
-        if (stop < 0) {
-            scanQuoted(limits.maxStringLength(), false);
+        if (limits.maxStringLength() == Integer.MAX_VALUE) {
+            skipUnboundedString();
         } else {
-            position = stop;
+            scanQuoted(limits.maxStringLength(), false);
         }
     }
 
@@ -542,7 +541,36 @@ public abstract class JsonCursor {
         throw error("Unterminated string");
     }
 
-    // Decode as we validate. Skipped values need only validation and a code point count.
+    // Without a length limit, skipped strings need validation but no code point count.
+    private void skipUnboundedString() {
+        int p = position;
+        while (p <= end - Long.BYTES && specialBytes(source, p) == 0) {
+            p += Long.BYTES;
+        }
+        while (p < end) {
+            int value = source[p++] & 0xff;
+            if (value == '"') {
+                position = p;
+                return;
+            }
+            if (value == '\\') {
+                position = p;
+                readEscape();
+                p = position;
+            } else if (value >= 0x80) {
+                position = p;
+                readUtf8(value);
+                p = position;
+            } else if (value < 0x20) {
+                position = p;
+                throw failure(Code.SYNTAX, "Unescaped control character in string", p - 1);
+            }
+        }
+        position = p;
+        throw error("Unterminated string");
+    }
+
+    // Decode as we validate. Count code points for bounded strings even when skipped.
     private boolean scanMixed(int maxLength, boolean capture) {
         int length = position - textStart;
         int points = length;

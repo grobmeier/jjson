@@ -156,6 +156,24 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void skippedStringsValidateEscapesAndControlsAfterLongAsciiPrefixes() {
+        for (int length : new int[] {7, 8, 9, 64, 513}) {
+            String prefix = "\"" + "a".repeat(length);
+            var cursor = new Cursor(prefix + "é\\n😀\\\"\"");
+            cursor.skipValue(0);
+            cursor.finish();
+            for (String suffix : new String[] {"\\q\"", "\t\"", "é\\u12x4\"", "😀", "\\"}) {
+                var selected = new Cursor(prefix + suffix);
+                var skipped = new Cursor(prefix + suffix);
+                var error = assertThrows(JsonReadException.class, selected::readString);
+                var ignored = assertThrows(JsonReadException.class, () -> skipped.skipValue(0));
+                assertEquals(error.getMessage(), ignored.getMessage());
+                assertEquals(error.getByteOffset(), ignored.getByteOffset());
+            }
+        }
+    }
+
+    @Test
     public void skipsScalarArraysWithinTheCurrentWindowAndLimits() {
         for (String array : new String[] {"[]", "[false]", "[null,true,false]", "[true, null]",
                 "[false,0,{}]", "[true,[false,null]]", "[false,  true, null]",
