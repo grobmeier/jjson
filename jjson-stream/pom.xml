@@ -13,6 +13,7 @@
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
+        <maven.compiler.debuglevel>lines,source</maven.compiler.debuglevel>
     </properties>
 
     <dependencies>
