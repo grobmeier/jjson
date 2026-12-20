@@ -329,6 +329,32 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void verifiesEachUtf8ContinuationWithinTheCurrentWindow() {
+        for (String text : new String[] {"\u0080", "\u07ff", "\u0800", "\ud7ff", "\ue000", "😀", "\udbff\udfff"}) {
+            byte[] source = ("\"12345678" + text + "\"").getBytes(StandardCharsets.UTF_8);
+            for (int at = 10; at < source.length - 1; at++) {
+                for (boolean truncated : new boolean[] {true, false}) {
+                    byte[] bytes = source.clone();
+                    if (!truncated) {
+                        bytes[at] = 'x';
+                    }
+                    var selected = new Cursor("");
+                    var skipped = new Cursor("");
+                    int end = truncated ? at : bytes.length;
+                    selected.useItem(bytes, 0, end, false);
+                    skipped.useItem(bytes, 0, end, false);
+                    var error = assertThrows(JsonReadException.class, selected::readString);
+                    var ignored = assertThrows(JsonReadException.class, () -> skipped.skipValue(0));
+                    assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+                    assertEquals(at, error.getByteOffset());
+                    assertEquals(error.getMessage(), ignored.getMessage());
+                    assertEquals(at, ignored.getByteOffset());
+                }
+            }
+        }
+    }
+
+    @Test
     public void readsProjectedScalarsWithoutRounding() {
         var cursor = new Cursor("[ true, false, 1.00e2, 0.1234567890123456789 ]");
         cursor.expect('[');

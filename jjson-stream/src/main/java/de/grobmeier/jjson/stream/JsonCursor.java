@@ -647,28 +647,40 @@ public abstract class JsonCursor {
         if (first < 0xc2 || first > 0xf4) {
             throw failure(Code.SYNTAX, "Invalid UTF-8 in string", position - 1);
         }
-        int second = next();
-        if (second < 0x80 || second > 0xbf
-                || (first == 0xe0 && second < 0xa0) || (first == 0xed && second > 0x9f)
+        int p = position;
+        int second = continuationByte(p);
+        if ((first == 0xe0 && second < 0xa0) || (first == 0xed && second > 0x9f)
                 || (first == 0xf0 && second < 0x90) || (first == 0xf4 && second > 0x8f)) {
-            throw failure(Code.SYNTAX, "Invalid UTF-8 in string", position - 1);
+            position = p + 1;
+            throw failure(Code.SYNTAX, "Invalid UTF-8 in string", p);
         }
         if (first < 0xe0) {
+            position = p + 1;
             return ((first & 0x1f) << 6) | (second & 0x3f);
         }
-        int third = continuation();
+        int third = continuationByte(p + 1) & 0x3f;
         if (first < 0xf0) {
+            position = p + 2;
             return ((first & 0xf) << 12) | ((second & 0x3f) << 6) | third;
         }
-        return ((first & 7) << 18) | ((second & 0x3f) << 12) | (third << 6) | continuation();
+        int fourth = continuationByte(p + 2) & 0x3f;
+        position = p + 3;
+        return ((first & 7) << 18) | ((second & 0x3f) << 12) | (third << 6) | fourth;
     }
 
-    private int continuation() {
-        int value = next();
-        if (value < 0x80 || value > 0xbf) {
-            throw failure(Code.SYNTAX, "Invalid UTF-8 continuation byte", position - 1);
+    // The cursor stays on the second byte until the complete sequence is valid.
+    private int continuationByte(int at) {
+        if (at == end) {
+            position = at;
+            throw error("Unexpected end of input");
         }
-        return value & 0x3f;
+        int value = source[at] & 0xff;
+        if ((value & 0xc0) != 0x80) {
+            String message = at == position ? "Invalid UTF-8 in string" : "Invalid UTF-8 continuation byte";
+            position = at + 1;
+            throw failure(Code.SYNTAX, message, at);
+        }
+        return value;
     }
 
     // Keep the signature for existing generated readers. The scan now decodes escapes.
