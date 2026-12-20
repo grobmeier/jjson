@@ -65,6 +65,67 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void decodesMixedStringsAndKeepsEarlierResultsIndependent() {
+        String prefix = "A".repeat(257);
+        String encoded = prefix + "é\\t東京\\uD83C\\udf4e🍎\\\"\\\\\\/\\b\\f\\n\\r\\u0000";
+        String expected = prefix + "é\t東京🍎🍎\"\\/\b\f\n\r\0";
+        var cursor = new Cursor("\"" + encoded + "\",\"" + "漢🍎\\u007f".repeat(300)
+                + "\",\"A\",\"\\ud800x\\udc00\"");
+        String first = cursor.readString();
+        cursor.expect(',');
+        assertEquals("漢🍎\u007f".repeat(300), cursor.decodeString(cursor.scanString()));
+        cursor.expect(',');
+        assertEquals("A", cursor.readString());
+        cursor.expect(',');
+        assertEquals("\ud800x\udc00", cursor.readString());
+        cursor.finish();
+        assertEquals(expected, first);
+    }
+
+    @Test
+    public void decodesUtf8BoundariesAndCountsEscapedPairsInSkippedStrings() {
+        String text = "\u007f\u0080\u07ff\u0800\ud7ff\ue000\uffff"
+                + Character.toString(0x10000) + Character.toString(0x10ffff);
+        var cursor = new Cursor("\"" + text + "\"");
+        assertEquals(text, cursor.readSizedString(9, 9));
+        cursor.finish();
+
+        var limits = new JsonReadLimits(1, 1, 1);
+        for (String token : new String[] {"🍎", "\\ud83c\\udf4e"}) {
+            byte[] input = ("\"" + token + "\"").getBytes(StandardCharsets.UTF_8);
+            var selected = new JsonCursor(input, limits) {};
+            var skipped = new JsonCursor(input, limits) {};
+            assertEquals("🍎", selected.readString());
+            skipped.skipValue(0);
+            skipped.finish();
+        }
+        for (String token : new String[] {"\\ud83c\\udf4eé", "\\ud83c\\n\\udf4e", "\\ud83c🍎\\udf4e"}) {
+            byte[] input = ("\"" + token + "\"").getBytes(StandardCharsets.UTF_8);
+            var selected = new JsonCursor(input, limits) {};
+            var skipped = new JsonCursor(input, limits) {};
+            assertEquals(JsonReadException.Code.MAX_LENGTH,
+                    assertThrows(JsonReadException.class, selected::readString).getCode());
+            assertEquals(JsonReadException.Code.MAX_LENGTH,
+                    assertThrows(JsonReadException.class, () -> skipped.skipValue(0)).getCode());
+        }
+    }
+
+    @Test
+    public void reportsMalformedEscapesEvenAfterExceedingTheLengthLimit() {
+        for (String suffix : new String[] {"\\x", "\\u000G", "\\u0", "\\", "\t", "é"}) {
+            byte[] input = ("\"é\\t" + suffix).getBytes(StandardCharsets.UTF_8);
+            var limits = new JsonReadLimits(1, 1, 1);
+            var selected = new JsonCursor(input, limits) {};
+            var skipped = new JsonCursor(input, limits) {};
+            var failure = assertThrows(JsonReadException.class, selected::readString);
+            var ignored = assertThrows(JsonReadException.class, () -> skipped.skipValue(0));
+            assertEquals(JsonReadException.Code.SYNTAX, failure.getCode());
+            assertEquals(ignored.getByteOffset(), failure.getByteOffset());
+            assertEquals(ignored.getMessage(), failure.getMessage());
+        }
+    }
+
+    @Test
     public void validatesSyntaxWhileSkippingValues() {
         var cursor = new Cursor("{\"unused\":[-1.25e+2,true,null,{},[\"café\"]]}");
         cursor.skipValue(0);

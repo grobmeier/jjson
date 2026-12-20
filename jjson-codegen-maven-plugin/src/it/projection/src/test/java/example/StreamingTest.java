@@ -106,6 +106,24 @@ public class StreamingTest {
     }
 
     @Test
+    public void countsUtf8ColumnsAcrossEveryWordBoundary() {
+        for (int padding = 0; padding < Long.BYTES; padding++) {
+            String city = "x".repeat(padding) + "é東京🍎".repeat(4) + "\\ud83c\\udf4e";
+            for (String lineBreak : List.of("", "\n", "\r", "\r\n")) {
+                String prefix = "[{\"address\":" + lineBreak + "{\"city\":\"" + city + "\"}},";
+                String input = prefix + "false]";
+                var error = assertThrows(JsonReadException.class, () ->
+                        ContactsReader.forEach(new ByteArrayInputStream(bytes(input)), ignored -> {}));
+                assertEquals("/1", error.getPointer());
+                assertEquals(bytes(prefix).length, error.getByteOffset());
+                assertEquals(lineBreak.isEmpty() ? 1 : 2, error.getLine());
+                int start = Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) + 1;
+                assertEquals(1 + prefix.codePointCount(start, prefix.length()), error.getColumn());
+            }
+        }
+    }
+
+    @Test
     public void deliversImmutableValuesAcrossOneByteReads() throws IOException {
         var contacts = new ArrayList<ContactsReader.Contact>();
         String json = """

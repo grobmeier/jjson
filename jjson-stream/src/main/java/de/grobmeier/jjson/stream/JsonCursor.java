@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,6 +58,8 @@ public abstract class JsonCursor {
     private int textStart;
     private int textEnd;
     private boolean textIsAscii;
+    private char[] decoded;
+    private int decodedLength;
 
     protected JsonCursor(byte[] source) {
         this(source, JsonReadLimits.DEFAULT);
@@ -128,7 +131,7 @@ public abstract class JsonCursor {
         if (!take('"')) {
             throw typeError("string", "Expected a string");
         }
-        return decodeString(scanQuoted(maxLength));
+        return decodeString(scanQuoted(maxLength, true));
     }
 
     protected final boolean takeNull() {
@@ -338,7 +341,7 @@ public abstract class JsonCursor {
 
     protected final boolean scanString() {
         expect('"');
-        return scanQuoted(limits.maxStringLength());
+        return scanQuoted(limits.maxStringLength(), true);
     }
 
     static boolean plainAscii(byte[] input, int at) {
@@ -352,10 +355,15 @@ public abstract class JsonCursor {
                 | zeroBytes(bytes ^ BYTE_QUOTES) | zeroBytes(bytes ^ BYTE_BACKSLASHES);
     }
 
-    private boolean scanQuoted(int maxLength) {
+    private void skipString() {
+        expect('"');
+        scanQuoted(limits.maxStringLength(), false);
+    }
+
+    private boolean scanQuoted(int maxLength, boolean capture) {
         textStart = position;
-        boolean escaped = false;
         textIsAscii = true;
+        decodedLength = -1;
         while (position < end) {
             if (position <= end - Long.BYTES) {
                 long special = specialBytes(source, position);
@@ -366,66 +374,115 @@ public abstract class JsonCursor {
                 // Little-endian order maps the first special byte to the lowest set bit.
                 position += Long.numberOfTrailingZeros(special) / Byte.SIZE;
             }
+            int value = source[position] & 0xff;
+            if (value == '"') {
+                textEnd = position++;
+                if (textEnd - textStart > maxLength) {
+                    throw lengthError();
+                }
+                return false;
+            }
+            if (value == '\\' || value < 0x20 || value >= 0x80) {
+                return scanMixed(maxLength, capture);
+            }
+            position++;
+        }
+        throw error("Unterminated string");
+    }
+
+    // Decode as we validate. Skipped values need only validation and a code point count.
+    private boolean scanMixed(int maxLength, boolean capture) {
+        int length = position - textStart;
+        int points = length;
+        char[] chars = null;
+        if (capture && points <= maxLength) {
+            chars = copyAsciiPrefix(length);
+        }
+        boolean escaped = false;
+        boolean highSurrogate = false;
+        while (position < end) {
             int value = source[position++] & 0xff;
             if (value == '"') {
                 textEnd = position - 1;
-                // The encoded byte count is an upper bound on the decoded length.
-                if (textEnd - textStart > maxLength
-                        && ((textIsAscii && !escaped) || exceedsCodePoints(maxLength))) {
-                    throw failure(Code.MAX_LENGTH, "Maximum string length exceeded", textStart - 1);
+                // Validate the entire token before reporting a length error.
+                if (points > maxLength) {
+                    throw lengthError();
                 }
+                decodedLength = length;
                 return escaped;
             }
             if (value == '\\') {
                 escaped = true;
-                switch (next()) {
-                    case '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> { }
-                    case 'u' -> {
-                        for (int i = 0; i < 4; i++) {
-                            if (Character.digit(next(), 16) < 0) {
-                                throw failure(Code.SYNTAX, "Invalid Unicode escape", position - 1);
-                            }
-                        }
-                    }
-                    default -> throw failure(Code.SYNTAX, "Invalid string escape", position - 1);
-                }
-            } else if (value < 0x20) {
-                throw failure(Code.SYNTAX, "Unescaped control character in string", position - 1);
+                value = readEscape();
             } else if (value >= 0x80) {
                 textIsAscii = false;
-                validateUtf8(value);
+                value = readUtf8(value);
+            } else if (value < 0x20) {
+                throw failure(Code.SYNTAX, "Unescaped control character in string", position - 1);
+            }
+
+            if (maxLength != Integer.MAX_VALUE) {
+                if (!highSurrogate || value < 0xdc00 || value > 0xdfff) {
+                    points++;
+                }
+                highSurrogate = value >= 0xd800 && value <= 0xdbff;
+                if (points > maxLength) {
+                    chars = null;
+                }
+            }
+            if (chars != null) {
+                if (length > chars.length - 2) {
+                    // The decoded UTF-16 length cannot exceed the encoded byte count.
+                    int capacity = (int) Math.min((long) chars.length * 2, end - textStart);
+                    chars = Arrays.copyOf(chars, capacity);
+                    decoded = chars;
+                }
+                if (value >= Character.MIN_SUPPLEMENTARY_CODE_POINT) {
+                    chars[length++] = Character.highSurrogate(value);
+                    chars[length++] = Character.lowSurrogate(value);
+                } else {
+                    chars[length++] = (char) value;
+                }
             }
         }
         throw error("Unterminated string");
     }
 
-    // scanQuoted already validated the UTF-8 bytes and escape sequences.
-    // Count only when the byte length cannot establish that the text fits.
-    private boolean exceedsCodePoints(int remaining) {
-        boolean highSurrogate = false;
-        for (int i = textStart; i < textEnd; i++) {
-            int value = source[i] & 0xff;
-            if ((value & 0xc0) == 0x80) {
-                continue;
-            }
-            if (value == '\\' && source[++i] == 'u') {
-                int unit = 0;
-                for (int digit = 0; digit < 4; digit++) {
-                    unit = (unit << 4) | Character.digit(source[++i], 16);
-                }
-                if (highSurrogate && Character.isLowSurrogate((char) unit)) {
-                    highSurrogate = false;
-                    continue;
-                }
-                highSurrogate = Character.isHighSurrogate((char) unit);
-            } else {
-                highSurrogate = false;
-            }
-            if (--remaining < 0) {
-                return true;
-            }
+    private char[] copyAsciiPrefix(int length) {
+        if (decoded == null || length > decoded.length - 2) {
+            // Reserve room for the first non-ASCII character and a short suffix.
+            decoded = new char[Math.max(64, length + Math.min(32, end - position))];
         }
-        return false;
+        for (int i = 0; i < length; i++) {
+            decoded[i] = (char) source[textStart + i];
+        }
+        return decoded;
+    }
+
+    private JsonReadException lengthError() {
+        return failure(Code.MAX_LENGTH, "Maximum string length exceeded", textStart - 1);
+    }
+
+    private int readEscape() {
+        int escape = next();
+        return switch (escape) {
+            case '"', '\\', '/' -> escape;
+            case 'b' -> '\b';
+            case 'f' -> '\f';
+            case 'n' -> '\n';
+            case 'r' -> '\r';
+            case 't' -> '\t';
+            case 'u' -> (hexDigit() << 12) | (hexDigit() << 8) | (hexDigit() << 4) | hexDigit();
+            default -> throw failure(Code.SYNTAX, "Invalid string escape", position - 1);
+        };
+    }
+
+    private int hexDigit() {
+        int digit = Character.digit(next(), 16);
+        if (digit < 0) {
+            throw failure(Code.SYNTAX, "Invalid Unicode escape", position - 1);
+        }
+        return digit;
     }
 
     private static long zeroBytes(long bytes) {
@@ -433,7 +490,7 @@ public abstract class JsonCursor {
         return (bytes - BYTE_LOW_BITS) & ~bytes & BYTE_HIGH_BITS;
     }
 
-    private void validateUtf8(int first) {
+    private int readUtf8(int first) {
         if (first < 0xc2 || first > 0xf4) {
             throw failure(Code.SYNTAX, "Invalid UTF-8 in string", position - 1);
         }
@@ -443,50 +500,30 @@ public abstract class JsonCursor {
                 || (first == 0xf0 && second < 0x90) || (first == 0xf4 && second > 0x8f)) {
             throw failure(Code.SYNTAX, "Invalid UTF-8 in string", position - 1);
         }
-        if (first >= 0xe0) {
-            continuation();
+        if (first < 0xe0) {
+            return ((first & 0x1f) << 6) | (second & 0x3f);
         }
-        if (first >= 0xf0) {
-            continuation();
+        int third = continuation();
+        if (first < 0xf0) {
+            return ((first & 0xf) << 12) | ((second & 0x3f) << 6) | third;
         }
+        return ((first & 7) << 18) | ((second & 0x3f) << 12) | (third << 6) | continuation();
     }
 
-    private void continuation() {
+    private int continuation() {
         int value = next();
         if (value < 0x80 || value > 0xbf) {
             throw failure(Code.SYNTAX, "Invalid UTF-8 continuation byte", position - 1);
         }
+        return value & 0x3f;
     }
 
+    // Keep the signature for existing generated readers. The scan now decodes escapes.
     protected final String decodeString(boolean escaped) {
-        var charset = textIsAscii ? StandardCharsets.ISO_8859_1 : StandardCharsets.UTF_8;
-        String text = new String(source, textStart, textEnd - textStart, charset);
-        if (!escaped) {
-            return text;
+        if (decodedLength < 0) {
+            return new String(source, textStart, textEnd - textStart, StandardCharsets.ISO_8859_1);
         }
-        var decoded = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            char value = text.charAt(i);
-            if (value != '\\') {
-                decoded.append(value);
-                continue;
-            }
-            char escape = text.charAt(++i);
-            switch (escape) {
-                case 'b' -> decoded.append('\b');
-                case 'f' -> decoded.append('\f');
-                case 'n' -> decoded.append('\n');
-                case 'r' -> decoded.append('\r');
-                case 't' -> decoded.append('\t');
-                case 'u' -> {
-                    int code = Integer.parseInt(text, i + 1, i + 5, 16);
-                    decoded.append((char) code);
-                    i += 4;
-                }
-                default -> decoded.append(escape);
-            }
-        }
-        return decoded.toString();
+        return new String(decoded, 0, decodedLength);
     }
 
     protected final void skipValue(int ancestors) {
@@ -509,7 +546,7 @@ public abstract class JsonCursor {
                 }
             } else {
                 switch (value) {
-                    case '"' -> scanString();
+                    case '"' -> skipString();
                     case 't' -> literal("true");
                     case 'f' -> literal("false");
                     case 'n' -> literal("null");
@@ -537,7 +574,7 @@ public abstract class JsonCursor {
 
     private void prepareMember(int close, int level) {
         if (close == '}') {
-            scanString();
+            skipString();
             expect(':');
         } else if (skippedItems != null && skippedItems[level]++ >= limits.maxArrayItems()) {
             throw tooManyItems();
