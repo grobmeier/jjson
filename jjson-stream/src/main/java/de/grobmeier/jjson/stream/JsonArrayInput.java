@@ -29,10 +29,14 @@ final class JsonArrayInput {
     // Internal signal only. A split token needs no stack trace or user-visible error.
     static final BufferUnderflowException NEED_ITEM = new BufferUnderflowException();
 
+    static final BufferUnderflowException NEED_BYTES = new BufferUnderflowException();
+
+    private static final int BUFFER_SIZE = 8192;
     private final InputStream input;
     private byte[] buffer = new byte[256];
     private final int maxItemBytes;
     private byte[] item;
+    private boolean eof;
     private int next;
     private int available;
     private long offset;
@@ -104,8 +108,8 @@ final class JsonArrayInput {
     private <T> T readValue(JsonCursor cursor, Supplier<T> readItem, int index) throws IOException {
         // Try the existing bytes without changing the stream position. A number can end
         // at any digit, so only accept a result when its delimiter is already visible.
-        int limit = next + Math.min(available - next, maxItemBytes);
-        if (available - next >= 2) {
+        while (available - next >= 2) {
+            int limit = next + Math.min(available - next, maxItemBytes);
             cursor.useItem(buffer, next, limit, true);
             try {
                 T value = readItem.get();
@@ -115,23 +119,34 @@ final class JsonArrayInput {
                     return value;
                 }
             } catch (BufferUnderflowException incomplete) {
-                if (incomplete != NEED_ITEM) {
+                if (incomplete == NEED_BYTES) {
+                    // Preserve a split item's prefix and retry once. After compaction
+                    // next is zero, so a second split always uses the bounded framer.
+                    if (next > 0 && available == BUFFER_SIZE && available - next < maxItemBytes
+                            && refill(available - next)) {
+                        continue;
+                    }
+                } else if (incomplete != NEED_ITEM) {
                     throw incomplete;
                 }
-                // Retry from the original position, including for errors that need an item-relative pointer.
             }
+            break;
         }
         return readFramed(cursor, readItem, index);
     }
 
     private void advanceTo(int end) {
         while (next < end) {
-            if (next <= end - Long.BYTES && JsonCursor.plainAscii(buffer, next)) {
+            int start = next;
+            while (next <= end - Long.BYTES && JsonCursor.plainAscii(buffer, next)) {
                 next += Long.BYTES;
-                offset += Long.BYTES;
-                column += Long.BYTES;
+            }
+            if (next > start) {
+                offset += next - start;
+                column += next - start;
                 afterCR = false;
-            } else {
+            }
+            if (next < end) {
                 advance(buffer[next] & 0xff);
             }
         }
@@ -215,23 +230,30 @@ final class JsonArrayInput {
     }
 
     private int peek() throws IOException {
-        if (next == available) {
-            // Only grow at a refill. A short read does not imply end of input.
-            final int streamBufferSize = 8192;
-            if (buffer.length < streamBufferSize && offset >= buffer.length) {
-                buffer = new byte[streamBufferSize];
-            }
-            int read = input.read(buffer);
-            if (read < 0) {
-                return -1;
-            }
-            if (read == 0) {
-                throw new IOException("InputStream returned zero bytes");
-            }
-            next = 0;
-            available = read;
+        if (next == available && (eof || !refill(0))) {
+            return -1;
         }
         return buffer[next] & 0xff;
+    }
+
+    private boolean refill(int keep) throws IOException {
+        if (keep > 0) {
+            System.arraycopy(buffer, next, buffer, 0, keep);
+        } else if (buffer.length < BUFFER_SIZE && offset >= buffer.length) {
+            buffer = new byte[BUFFER_SIZE];
+        }
+        next = 0;
+        available = keep;
+        int read = input.read(buffer, keep, buffer.length - keep);
+        if (read < 0) {
+            eof = true;
+            return false;
+        }
+        if (read == 0) {
+            throw new IOException("InputStream returned zero bytes");
+        }
+        available += read;
+        return true;
     }
 
     private static boolean space(int ch) {

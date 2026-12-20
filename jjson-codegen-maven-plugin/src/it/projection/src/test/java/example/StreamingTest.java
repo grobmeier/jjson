@@ -173,6 +173,32 @@ public class StreamingTest {
     }
 
     @Test
+    public void retriesSplitObjectsOnceAndKeepsTheOriginalLocation() throws IOException {
+        String item = "{\"skip\":[false,null,true],\"address\":{\"city\":\"Å🍎\\nKyoto\"}}";
+        int size = bytes(item).length;
+        for (int split = 2; split < size; split++) {
+            String prefix = "[null,\r\n" + " ".repeat(256 + 8192 - 8 - split);
+            String text = prefix + item + ",null]";
+            var actual = new ArrayList<ContactsReader.Contact>();
+            ContactsReader.forEach(chunks(text, 8192), JsonReadLimits.DEFAULT, size, actual::add);
+            assertEquals(ContactsReader.read(bytes(text)), actual);
+
+            String invalid = prefix + item.replace("Kyoto", "\\q") + "]";
+            var expected = assertThrows(JsonReadException.class, () -> ContactsReader.read(bytes(invalid)));
+            var delivered = new ArrayList<ContactsReader.Contact>();
+            var error = assertThrows(JsonReadException.class, () ->
+                    ContactsReader.forEach(chunks(invalid, 8192), delivered::add));
+            compare(expected, error);
+            assertEquals(1, delivered.size());
+
+            var large = assertThrows(JsonReadException.class, () ->
+                    ContactsReader.forEach(chunks(text, 8192), JsonReadLimits.DEFAULT, size - 1, ignored -> {}));
+            assertEquals(Code.MAX_ITEM_BYTES, large.getCode());
+            assertEquals(bytes(prefix).length + size - 1, large.getByteOffset());
+        }
+    }
+
+    @Test
     public void keepsUtf8AndEscapesAtBlockAndBufferBoundaries() throws IOException {
         String prefix = "[{\"address\":{\"city\":\"";
         for (int end : new int[] {256, 256 + 8192, 256 + 16384}) {
