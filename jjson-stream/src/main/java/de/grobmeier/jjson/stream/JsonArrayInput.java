@@ -37,7 +37,7 @@ final class JsonArrayInput {
     private final int maxItemBytes;
     private byte[] item;
     private boolean eof;
-    private int previousSize;
+    private int largestInBuffer;
     private int next;
     private int available;
     private long offset;
@@ -54,7 +54,7 @@ final class JsonArrayInput {
 
     void reset() {
         input = null;
-        previousSize = 0;
+        largestInBuffer = 0;
         next = available = 0;
         offset = 0;
         line = column = 1;
@@ -120,10 +120,10 @@ final class JsonArrayInput {
     }
 
     private <T> T readValue(JsonCursor cursor, Supplier<T> readItem, int index) throws IOException {
-        // A shorter tail is a hint only. Refill before constructing values only
-        // if the current container cannot finish in the remaining bytes.
+        // A short item can follow a wide one. Use the largest item in this
+        // buffer as a hint, then confirm the split before reading more bytes.
         int left = available - next;
-        if (left < previousSize && next > 0 && available == BUFFER_SIZE && splitContainer()) {
+        if (left < largestInBuffer && next > 0 && available == BUFFER_SIZE && splitContainer()) {
             refill(left);
         }
         // Try the existing bytes without changing the stream position. A number can end
@@ -135,7 +135,7 @@ final class JsonArrayInput {
                 T value = readItem.get();
                 int end = cursor.itemEnd();
                 if (end < available && (buffer[end] == ',' || buffer[end] == ']' || space(buffer[end]))) {
-                    previousSize = end - next;
+                    largestInBuffer = Math.max(end - next, largestInBuffer);
                     advanceTo(end);
                     return value;
                 }
@@ -298,6 +298,7 @@ final class JsonArrayInput {
             System.arraycopy(previous, next, buffer, 0, keep);
         }
         next = 0;
+        largestInBuffer = 0;
         available = keep;
         int read = input.read(buffer, keep, buffer.length - keep);
         if (read < 0) {
