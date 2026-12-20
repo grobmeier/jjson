@@ -707,6 +707,9 @@ public abstract class JsonCursor {
     }
 
     protected final JsonReadException error(String message) {
+        if (partial && position == end) {
+            throw JsonArrayInput.NEED_BYTES;
+        }
         return failure(Code.SYNTAX, message, position);
     }
 

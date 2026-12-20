@@ -53,8 +53,10 @@ byte with the item's JSON Pointer.
 The reader can process documents larger than 2 GiB. It starts with a
 256-byte input buffer. After it consumes at least 256 bytes, the next
 refill uses an 8 KiB buffer. The reader decodes complete items directly
-from the input buffer. When a value spans reads or needs further
-validation, a separate buffer holds at most one encoded item.
+from the input buffer. If an item starts partway through a full 8 KiB
+buffer and needs more bytes, the reader can move its prefix to the
+start of the buffer and retry once. If the item still spans reads or
+needs further validation, a separate buffer holds at most one encoded item.
 The existing limit on the number of entries per array still applies.
 
 The reader reuses a character buffer for strings with non-ASCII text
