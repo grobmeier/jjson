@@ -5,6 +5,7 @@ classpath='target/classes:target/dependency/*'
 if [[ ${1:-} == --check ]]; then
     java -cp "$classpath" benchmark.Readers
     java -cp "$classpath" benchmark.Validation
+    java -cp "$classpath" benchmark.Numbers
     exec java -cp "$classpath" benchmark.ProductArrays
 fi
 exec java -Djmh.link.address=127.0.0.1 -cp "$classpath" org.openjdk.jmh.Main \
