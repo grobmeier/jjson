@@ -503,6 +503,32 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void unmatchedNamesRespectColonsLimitsAndWindowEnds() {
+        for (String gap : new String[] {"", " ", "\r\n\t"}) {
+            var cursor = new Cursor("\"unknown\"" + gap + ":42");
+            assertEquals(true, cursor.skipUnmatchedName(cursor.nameWord()));
+            assertEquals(42, cursor.readInteger());
+            cursor.finish();
+        }
+        byte[] source = "\"unknown\":42".getBytes(StandardCharsets.UTF_8);
+        var cursor = new Cursor("");
+        cursor.useItem(source, 0, 9, false);
+        var missing = assertThrows(JsonReadException.class, () -> cursor.skipUnmatchedName(cursor.nameWord()));
+        assertEquals(9, missing.getByteOffset());
+        var limited = new JsonCursor(source, new JsonReadLimits(1, 6, 1)) {};
+        assertEquals(false, limited.skipUnmatchedName(limited.nameWord()));
+        assertEquals(0, limited.itemEnd());
+        assertEquals(JsonReadException.Code.MAX_LENGTH,
+                assertThrows(JsonReadException.class, limited::scanString).getCode());
+        for (String name : new String[] {"café", "a\\tb"}) {
+            var mixed = new Cursor("\"" + name + "\":12345678");
+            assertEquals(false, mixed.skipUnmatchedName(mixed.nameWord()));
+            assertEquals(0, mixed.itemEnd());
+            assertEquals(name.replace("\\t", "\t"), mixed.readString());
+        }
+    }
+
+    @Test
     public void detectsDuplicatesInBothMaskWidths() {
         var cursor = new Cursor("");
         assertEquals(4, cursor.mark(0, 2));
