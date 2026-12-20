@@ -40,11 +40,8 @@ import java.util.function.Supplier;
 public abstract class JsonCursor {
     private static final VarHandle ASCII_WORD = MethodHandles.byteArrayViewVarHandle(
             long[].class, ByteOrder.LITTLE_ENDIAN);
-    private static final long BYTE_HIGH_BITS = 0x8080808080808080L;
-    private static final long BYTE_LOW_BITS = 0x0101010101010101L;
-    private static final long BYTE_TOP_THREE_BITS = 0xe0e0e0e0e0e0e0e0L;
-    private static final long BYTE_QUOTES = 0x2222222222222222L;
-    private static final long BYTE_BACKSLASHES = 0x5c5c5c5c5c5c5c5cL;
+    // Multiplying a byte by this constant repeats it in every lane of a long.
+    private static final long ONES = 0x0101010101010101L;
 
     static final int MAX_DEPTH = 128;
 
@@ -343,13 +340,13 @@ public abstract class JsonCursor {
 
     static boolean plainAscii(byte[] input, int at) {
         long bytes = (long) ASCII_WORD.get(input, at);
-        return ((bytes & BYTE_HIGH_BITS) | zeroBytes(bytes & BYTE_TOP_THREE_BITS)) == 0;
+        return ((bytes & (0x80 * ONES)) | zeroBytes(bytes & (0xe0 * ONES))) == 0;
     }
 
     static long specialBytes(byte[] input, int at) {
         long bytes = (long) ASCII_WORD.get(input, at);
-        return (bytes & BYTE_HIGH_BITS) | zeroBytes(bytes & BYTE_TOP_THREE_BITS)
-                | zeroBytes(bytes ^ BYTE_QUOTES) | zeroBytes(bytes ^ BYTE_BACKSLASHES);
+        return (bytes & (0x80 * ONES)) | zeroBytes(bytes & (0xe0 * ONES))
+                | zeroBytes(bytes ^ ('"' * ONES)) | zeroBytes(bytes ^ ('\\' * ONES));
     }
 
     private void skipString() {
@@ -484,7 +481,7 @@ public abstract class JsonCursor {
 
     private static long zeroBytes(long bytes) {
         // A borrow can flag a later byte. Only the first matching byte is used.
-        return (bytes - BYTE_LOW_BITS) & ~bytes & BYTE_HIGH_BITS;
+        return (bytes - ONES) & ~bytes & (0x80 * ONES);
     }
 
     private int readUtf8(int first) {
