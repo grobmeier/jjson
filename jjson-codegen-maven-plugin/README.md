@@ -133,6 +133,21 @@ returns an empty list when the bounds allow it. For a nullable root object
 or array, JSON null returns Java null. The reader rejects trailing input
 after any root value.
 
+To process one item at a time, build and install this checkout with
+`mvn -Dgpg.skip=true clean install`. Set both the plugin and runtime to
+`13-SNAPSHOT` and regenerate the reader. The released version 12 supports
+the list API. The new `forEach` overloads apply only to root arrays.
+
+```java
+try (var input = java.nio.file.Files.newInputStream(path)) {
+    ScoresReader.forEach(input, score -> System.out.println(score));
+}
+```
+
+For `[5, 2]`, this code prints `5` before the reader reports `ENUM` at
+`/1`. See [streaming limits and delivery](../jjson-stream/README.md#stream-a-root-array)
+and the [consumer tests](src/it/projection/src/test/java/example/StreamingTest.java).
+
 ## Missing properties and explicit nulls
 
 By default, an absent optional property and an allowed JSON null both

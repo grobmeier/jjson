@@ -18,6 +18,53 @@ If a map permits null values, `map.containsKey(key)` tells you whether
 the input included the key. A missing key and an explicit null both
 return null from `map.get(key)`.
 
+## Stream a root array
+
+Regenerate a root-array reader with the 13-SNAPSHOT plugin and use the
+matching runtime. The generated reader takes a UTF-8 `InputStream` and a
+`Consumer` of the same item type as `read(byte[])`. This example uses the
+[scores contract](../jjson-codegen-maven-plugin/src/it/projection/src/main/schema/scores.json).
+
+```java
+import de.grobmeier.jjson.stream.JsonReadLimits;
+import example.generated.ScoresReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.function.Consumer;
+
+class ImportScores {
+    static void read(InputStream input, Consumer<Long> accept) throws IOException {
+        ScoresReader.forEach(input, JsonReadLimits.DEFAULT, 1024, accept);
+    }
+}
+```
+
+The third argument limits each encoded item to 1,024 bytes here. It must
+be positive. Count quotes and whitespace inside an item. Exclude the
+array delimiters, separators and whitespace between items.
+`ScoresReader.forEach(input, accept)` uses the default read limits and
+8 MiB per item. The reader reports `MAX_ITEM_BYTES` at the first excess
+byte with the item's JSON Pointer.
+
+The reader buffers one encoded item and uses a fixed input buffer. It
+can process documents larger than 2 GiB. Memory use also depends on the
+decoded item and any data the consumer retains. The existing limit on
+the number of entries per array still applies.
+
+- The caller opens and closes the stream. The reader can read ahead.
+- Callbacks run in order on the calling thread after the item passes
+  validation and the reader sees a comma or closing bracket. A permitted
+  null item produces one callback with Java null. A permitted null root
+  or empty array produces no callbacks.
+- The reader stops on the first failure. It propagates I/O and consumer
+  exceptions unchanged. A missing item, a later invalid value or trailing
+  data can fail the call after earlier callbacks. Only successful return
+  confirms the entire document. Use a transaction if earlier changes must
+  roll back on failure.
+- Use `getByteOffsetLong()`, `getLineLong()` and `getColumnLong()` for
+  absolute document locations. An `int` getter throws `ArithmeticException`
+  if its coordinate exceeds `Integer.MAX_VALUE`.
+
 ## Per-read limits
 
 Regenerate your reader with the matching plugin to use the two-argument
@@ -108,7 +155,9 @@ to the closing brace and names the missing key. A short array points to the
 closing bracket. An excess item points to its first byte. Syntax errors
 point to the offending byte or to the input length at end of input.
 
-The runtime scans the input prefix for location information only on failure.
+For byte arrays the runtime scans the input prefix for location information
+only on failure. Streaming readers track the document position and combine
+it with the location inside the current item.
 The exception does not retain the input buffer. Its serialization identifier
 is unchanged. Exceptions deserialized from earlier versions retain their
 message and offset. Their new object fields are null and their new line and

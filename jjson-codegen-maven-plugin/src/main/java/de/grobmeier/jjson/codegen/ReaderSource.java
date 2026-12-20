@@ -349,7 +349,35 @@ final class ReaderSource {
         if (value.item().kind() == Kind.MAP) {
             readers.add(map(method + "Item", value.item(), root).indent(4).stripTrailing());
         }
-        readers.add(array(method, value, root).indent(4).stripTrailing());
+        String expression = read(value.item(), method + "Item");
+        if (root) {
+            readers.add(streamArray(value, expression).indent(4).stripTrailing());
+            expression = "rootArrayElement(depth)";
+        }
+        readers.add(array(method, value, root, expression).indent(4).stripTrailing());
+    }
+
+    private String streamArray(Value array, String expression) {
+        String type = array.item().javaType();
+        int min = array.size() == null ? 0 : array.size().min();
+        int max = array.size() == null ? Integer.MAX_VALUE : array.size().max();
+        return """
+                /** Deliver validated items in order. The caller owns the stream. Earlier callbacks stand on error. */
+                public static void forEach(java.io.InputStream input, java.util.function.Consumer<? super %1$s> consumer)
+                        throws java.io.IOException {
+                    forEach(input, de.grobmeier.jjson.stream.JsonReadLimits.DEFAULT, 8 * 1024 * 1024, consumer);
+                }
+
+                /** Limit each encoded item separately. Only a successful return confirms the entire document. */
+                public static void forEach(java.io.InputStream input, de.grobmeier.jjson.stream.JsonReadLimits limits,
+                        int maxItemBytes, java.util.function.Consumer<? super %1$s> consumer) throws java.io.IOException {
+                    var reader = new %2$s(new byte[0], limits);
+                    reader.streamArray(input, maxItemBytes, %3$b, %4$d, %5$d, () -> reader.rootArrayElement(0), consumer);
+                }
+
+                private %1$s rootArrayElement(int depth) {
+                    return %6$s;
+                }""".formatted(type, contract.readerName(), array.nullable(), min, max, expression);
     }
 
     private String map(String method, Value map, boolean root) {
@@ -389,7 +417,7 @@ final class ReaderSource {
         return (array.item().nullable() ? "JsonCursor.copyNullableItems(" : "List.copyOf(") + expression + ")";
     }
 
-    private String array(String method, Value array, boolean root) {
+    private String array(String method, Value array, boolean root, String expression) {
         Value item = array.item();
         var size = array.size();
         // Property lists are copied in record constructors, including for direct Java callers.
@@ -420,6 +448,6 @@ final class ReaderSource {
                         %s
                         return %s;
                     }""".formatted(item.javaType(), method, empty, item.javaType(),
-                            upper, read(item, method + "Item"), lower, result);
+                            upper, expression, lower, result);
     }
 }
