@@ -43,6 +43,8 @@ public class Readers {
     @Param({"verifier", "corpus"})
     public String workload;
 
+    private final Jackson3Input jackson3 = new Jackson3Input();
+    private final DslInput dsl = new DslInput();
     private final List<byte[]> files = new ArrayList<>();
 
     @Setup
@@ -72,11 +74,14 @@ public class Readers {
             if (!HexFormat.of().formatHex(sha256.digest(bytes)).equals(entry[0])) {
                 throw new IOException("Wrong SHA-256 for " + path);
             }
-            if (!CdxReader.read(bytes).equals(JacksonProjection.read(bytes))) {
+            var identities = CdxReader.read(bytes);
+            if (!identities.equals(JacksonProjection.read(bytes))
+                    || !identities.equals(jackson3.identities(bytes)) || !identities.equals(dsl.identities(bytes))) {
                 throw new IllegalStateException("Component identities differ in " + path);
             }
             var graph = GraphReader.read(bytes);
-            if (!graph.equals(JacksonGraph.read(bytes))) {
+            if (!graph.equals(JacksonGraph.read(bytes))
+                    || !graph.equals(jackson3.graph(bytes)) || !graph.equals(dsl.graph(bytes))) {
                 throw new IllegalStateException("Dependency graphs differ in " + path);
             }
             components += graph.components() == null ? 0 : graph.components().size();
@@ -119,6 +124,34 @@ public class Readers {
     public void graphJackson(Blackhole results) throws IOException {
         for (byte[] bytes : files) {
             results.consume(JacksonGraph.read(bytes));
+        }
+    }
+
+    @Benchmark
+    public void jackson3(Blackhole results) throws IOException {
+        for (byte[] bytes : files) {
+            results.consume(jackson3.identities(bytes));
+        }
+    }
+
+    @Benchmark
+    public void dslJson(Blackhole results) throws IOException {
+        for (byte[] bytes : files) {
+            results.consume(dsl.identities(bytes));
+        }
+    }
+
+    @Benchmark
+    public void graphJackson3(Blackhole results) throws IOException {
+        for (byte[] bytes : files) {
+            results.consume(jackson3.graph(bytes));
+        }
+    }
+
+    @Benchmark
+    public void graphDslJson(Blackhole results) throws IOException {
+        for (byte[] bytes : files) {
+            results.consume(dsl.graph(bytes));
         }
     }
 

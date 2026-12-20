@@ -69,9 +69,9 @@ subset, Maven configuration, and CycloneDX example. The
 
 The optional [JMH module](jjson-benchmarks/README.md) compares generated
 JJSON readers with handwritten Jackson Core 2, Jackson Core 3 and DSL-JSON
-readers for product array callbacks. It also compares JJSON and Jackson
-Core 2 on immutable product lists and 21 published CycloneDX files.
-The default build excludes the benchmark module.
+readers. It checks product array callbacks and two projections of 21 published
+CycloneDX documents. It also compares JJSON and Jackson Core 2 on immutable
+product lists. The default build excludes the benchmark module.
 
 ## SBOM Verifier completeness benchmark
 

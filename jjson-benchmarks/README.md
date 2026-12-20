@@ -138,16 +138,30 @@ the error code, pointer and UTF-8 byte offset for both failures. It also
 checks rejection of an invalid currency and status outside the timed methods.
 The `--check` command runs these checks and the CycloneDX comparisons.
 
-## CycloneDX results
+## CycloneDX comparisons
 
-- `jjson` and `jackson` read the document format, specification version,
-  project identity and top-level component identities.
-- `graphJjson` and `graphJackson` read the numeric document version, project
-  and component identities including `bom-ref`, and ordered dependency targets.
-  The 21 documents contain 162 top-level components, 183 dependency entries
-  and 308 directed edges.
+The identity projection reads the format, specification version, project
+identity and top-level component identities. The graph projection reads the
+numeric document version, project and component identities including
+`bom-ref`, and ordered dependency targets.
+
+| Reader | Identities | Graph |
+| --- | --- | --- |
+| Generated JJSON | `jjson` | `graphJjson` |
+| Jackson Core 2 | `jackson` | `graphJackson` |
+| Jackson Core 3 | `jackson3` | `graphJackson3` |
+| DSL-JSON | `dslJson` | `graphDslJson` |
+
+Jackson 3 and DSL-JSON use the same handwritten projection logic with
+separate token readers. Jackson 3 opens a parser for each file. DSL-JSON
+binds a reader to each byte array and reuses it on the same thread.
+Before timing, each fork checks that all four readers produce equal
+records, including the order of the dependency targets.
+
 - `verifier` processes one SBOM Verifier 0.3.1 file per operation.
-  `corpus` processes all 21 files per operation, including that verifier file.
+- `corpus` processes all 21 files per operation, including that verifier file.
+  It contains 162 top-level components, 183 dependency entries and
+  308 directed edges. Each score covers the entire corpus.
 
 Each method starts with preloaded UTF-8 bytes and returns the same record
 types for the corresponding projection. The readers can differ in their
@@ -160,6 +174,12 @@ iterations and six measurement iterations of 700 ms each. Compare
 `avgt` in microseconds per operation and `gc.alloc.rate.norm` in bytes per
 operation. Inspect individual forks and confidence intervals before drawing
 conclusions. Each run replaces `jjson-benchmarks/target/results.json`.
+
+To compare JJSON, Jackson 3 and DSL-JSON on both projections, run this command.
+
+```bash
+bash jjson-benchmarks/run.sh 'Readers.(jjson|jackson3|dslJson|graphJjson|graphJackson3|graphDslJson)$' -p workload=corpus
+```
 
 To run only the graph comparison on the corpus, use the following command.
 
