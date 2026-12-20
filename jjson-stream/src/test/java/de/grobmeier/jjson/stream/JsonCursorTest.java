@@ -347,6 +347,32 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void validatesUtf8RangesAfterSkippedEscapesAndMultibyteText() {
+        String prefix = "\"\\t東京🍎";
+        for (String text : new String[] {"\u0080\u07ff", "\u0800\ud7ff", "\ue000\uffff", "\ud800\udc00\udbff\udfff"}) {
+            String token = prefix + text + "\"";
+            var selected = new Cursor(token);
+            assertEquals("\t東京🍎" + text, selected.readString());
+            var skipped = new Cursor(token);
+            skipped.skipValue(0);
+            skipped.finish();
+        }
+        byte[] head = prefix.getBytes(StandardCharsets.UTF_8);
+        for (String encoded : new String[] {"e09f80", "eda080", "f08fbfbf", "f4908080"}) {
+            byte[] tail = java.util.HexFormat.of().parseHex(encoded + "22");
+            byte[] token = java.util.Arrays.copyOf(head, head.length + tail.length);
+            System.arraycopy(tail, 0, token, head.length, tail.length);
+            var selected = new JsonCursor(token) {};
+            var skipped = new JsonCursor(token) {};
+            var error = assertThrows(JsonReadException.class, selected::readString);
+            var ignored = assertThrows(JsonReadException.class, () -> skipped.skipValue(0));
+            assertEquals(head.length + 1, error.getByteOffset());
+            assertEquals(error.getMessage(), ignored.getMessage());
+            assertEquals(error.getByteOffset(), ignored.getByteOffset());
+        }
+    }
+
+    @Test
     public void verifiesEachUtf8ContinuationWithinTheCurrentWindow() {
         for (String text : new String[] {"\u0080", "\u07ff", "\u0800", "\ud7ff", "\ue000", "😀", "\udbff\udfff"}) {
             byte[] source = ("\"12345678" + text + "\"").getBytes(StandardCharsets.UTF_8);
