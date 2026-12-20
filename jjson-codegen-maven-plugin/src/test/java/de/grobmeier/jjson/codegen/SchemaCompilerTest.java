@@ -65,6 +65,7 @@ public class SchemaCompilerTest {
                 """);
         String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
         assertTrue(source.contains("nameWord()"));
+        assertFalse(source.contains("skipUnmatchedName"));
         assertEquals(6, source.split("acceptName", -1).length - 1);
         Path classes = compile(source);
         try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
@@ -104,6 +105,41 @@ public class SchemaCompilerTest {
                     "{\"price\":5}".getBytes(StandardCharsets.UTF_8), new JsonReadLimits(1, 4, 1)));
             assertEquals(JsonReadException.Code.MAX_LENGTH, ((JsonReadException) failure.getCause()).getCode());
         }
+    }
+
+    @Test
+    public void skipsOnlyUndeclaredPlainNamesInOpenShapes() throws Exception {
+        Path input = schema("""
+                {"title":"Doc","type":"object","properties":{"id":{"type":"integer"}}}
+                """);
+        String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
+        assertTrue(source.contains("skipUnmatchedName(word)"));
+        Path classes = compile(source);
+        try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
+            var reader = loader.loadClass("example.generated.Reader");
+            var read = reader.getMethod("read", byte[].class, JsonReadLimits.class);
+            for (String key : new String[] {"", "i", "ids", "id12345", "id123456", "id\\\"", "é", "x\\\\y"}) {
+                String text = "{\"" + key + "\" : [true,  false, null],\"\\u0069d\":2}";
+                var result = read.invoke(null, text.getBytes(StandardCharsets.UTF_8), JsonReadLimits.DEFAULT);
+                assertEquals(2L, result.getClass().getMethod("id").invoke(result));
+            }
+            byte[] data = "{\"id12345\":12345678,\"id\":1}".getBytes(StandardCharsets.UTF_8);
+            var limit = assertThrows(InvocationTargetException.class, () ->
+                    read.invoke(null, data, new JsonReadLimits(2, 6, 3)));
+            var error = (JsonReadException) limit.getCause();
+            assertEquals(JsonReadException.Code.MAX_LENGTH, error.getCode());
+            assertEquals(1, error.getByteOffset());
+            for (String text : new String[] {"{\"i\" 12345678}", "{\"i\t\":12345678}", "{\"i\":falsX,\"id\":2}"}) {
+                var failure = assertThrows(InvocationTargetException.class, () ->
+                        read.invoke(null, text.getBytes(StandardCharsets.UTF_8), JsonReadLimits.DEFAULT));
+                assertEquals(JsonReadException.Code.SYNTAX, ((JsonReadException) failure.getCause()).getCode());
+            }
+        }
+        Path closed = schema("""
+                {"title":"Doc","type":"object","additionalProperties":false,"properties":{"id":{"type":"integer"}}}
+                """);
+        assertFalse(ReaderSource.emit(SchemaCompiler.compile(closed, "example.generated", "Reader"))
+                .contains("skipUnmatchedName"));
     }
 
     @Test

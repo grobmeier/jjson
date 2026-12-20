@@ -55,8 +55,11 @@ one eight-byte load. The name must contain one to six printable ASCII
 characters and require no JSON escapes.
 
 The reader checks the colon separately, so spaces around it are allowed.
-The normal scanner handles escaped names, longer names and short input
-windows. Both paths enforce the same limits and duplicate checks.
+If all declared names qualify and the schema permits extra fields, the
+reader can skip an unmatched plain ASCII name of up to seven bytes.
+It still validates the value. The normal scanner handles escaped names,
+longer names and short input windows. Both paths enforce the same limits
+and duplicate checks.
 Fields can appear in any order.
 
 ## Contract format

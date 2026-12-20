@@ -157,10 +157,14 @@ final class ReaderSource {
             return "";
         }
         var checks = new StringBuilder();
-        shape.properties().forEach((key, property) -> {
+        boolean allDirect = true;
+        for (var entry : shape.properties().entrySet()) {
+            String key = entry.getKey();
+            var property = entry.getValue();
             if (key.isEmpty() || key.length() > 6
                     || !key.chars().allMatch(ch -> ch >= 32 && ch < 127 && ch != '"' && ch != '\\')) {
-                return;
+                allDirect = false;
+                continue;
             }
             if (checks.isEmpty()) {
                 checks.append("        long word = nameWord();\n");
@@ -176,7 +180,12 @@ final class ReaderSource {
             checks.append("        if (").append(prefix).append(" == 0x").append(Long.toHexString(word))
                     .append("L) return acceptName(").append(key.length()).append(", ")
                     .append(property.index()).append(");\n");
-        });
+        }
+        // Only an open shape with a complete set of comparisons can discard
+        // an unmatched plain name. Escaped names still need decoding.
+        if (allDirect && !checks.isEmpty() && shape.allowExtra()) {
+            checks.append("        if (skipUnmatchedName(word)) return -1;\n");
+        }
         return checks.toString();
     }
 
