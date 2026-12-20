@@ -43,18 +43,6 @@ public final class JsonReadException extends IllegalArgumentException {
     private final String expectedType;
     private final String actualType;
 
-    JsonReadException(String message, Code code, byte[] source, int offset,
-            String member, String expectedType, String actualType) {
-        this(message, code, source, offset, member, expectedType, actualType, new JsonLocation(source, offset));
-    }
-
-    private JsonReadException(String message, Code code, byte[] source, int offset,
-            String member, String expectedType, String actualType, JsonLocation location) {
-        this(message, code, offset, location.line(), location.column(),
-                location.pointer(source, code == Code.REQUIRED || code == Code.MIN_ITEMS, member),
-                expectedType, actualType);
-    }
-
     JsonReadException(String message, Code code, long offset, long line, long column,
             String pointer, String expectedType, String actualType) {
         super(message + " at byte " + offset);
@@ -63,12 +51,16 @@ public final class JsonReadException extends IllegalArgumentException {
         this.pointer = pointer;
         this.expectedType = expectedType;
         this.actualType = actualType;
-        this.byteOffset = offset <= Integer.MAX_VALUE ? (int) offset : -1;
-        this.line = line <= Integer.MAX_VALUE ? (int) line : -1;
-        this.column = column <= Integer.MAX_VALUE ? (int) column : -1;
+        this.byteOffset = legacyCoordinate(offset);
+        this.line = legacyCoordinate(line);
+        this.column = legacyCoordinate(column);
         this.offset64 = offset;
         this.line64 = line;
         this.column64 = column;
+    }
+
+    private static int legacyCoordinate(long value) {
+        return value <= Integer.MAX_VALUE ? (int) value : -1;
     }
 
     JsonReadException inArray(int index, long start, long startLine, long startColumn) {
