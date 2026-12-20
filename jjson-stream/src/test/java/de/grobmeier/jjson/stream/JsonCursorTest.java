@@ -135,6 +135,41 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void locatesEveryMissingOrIncorrectLiteralByte() {
+        for (String word : new String[] {"true", "false", "null"}) {
+            for (int i = 1; i < word.length(); i++) {
+                for (String suffix : new String[] {"", "x"}) {
+                    String token = word.substring(0, i) + suffix;
+                    var selected = new Cursor(token);
+                    var skipped = new Cursor(token);
+                    var error = assertThrows(JsonReadException.class, () -> {
+                        if (word.equals("null")) {
+                            selected.takeNull();
+                        } else {
+                            selected.readBoolean();
+                        }
+                    });
+                    var ignored = assertThrows(JsonReadException.class, () -> skipped.skipValue(0));
+                    assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+                    assertEquals(i, error.getByteOffset());
+                    assertEquals(error.getMessage(), ignored.getMessage());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void resetsSkippedArrayCountsAndDecodesEachActiveKey() {
+        String prefix = "{\"🐝\\u002F\":[[true,null],{\"\\u6771京~\":[false,{},";
+        byte[] source = (prefix + "0]}]}").getBytes(StandardCharsets.UTF_8);
+        var cursor = new JsonCursor(source, new JsonReadLimits(5, 10, 2)) {};
+        var error = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+        assertEquals(JsonReadException.Code.MAX_ITEMS, error.getCode());
+        assertEquals(prefix.getBytes(StandardCharsets.UTF_8).length, error.getByteOffset());
+        assertEquals("/🐝~1/1/東京~0/2", error.getPointer());
+    }
+
+    @Test
     public void locatesSyntaxErrorsInSkippedValues() {
         String input = "{\n\"a\":[1,{\"k\\u002fy\":\"x\\q\"}]}";
         var cursor = new Cursor(input);
