@@ -1,0 +1,187 @@
+/*
+ *  Copyright 2026 Christian Grobmeier
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing,
+ *  software distributed under the License is distributed
+ *  on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ *  either express or implied. See the License for the specific
+ *  language governing permissions and limitations under the License.
+ */
+package benchmark;
+
+import benchmark.generated.ProductArrayReader;
+import benchmark.generated.ProductArrayReader.Product;
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.StringJoiner;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.BenchmarkMode;
+import org.openjdk.jmh.annotations.Mode;
+import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.Setup;
+import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.infra.Blackhole;
+
+/** Compare immutable product lists from preloaded UTF-8 arrays. */
+@State(Scope.Thread)
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.MICROSECONDS)
+public class ProductArrays {
+    private static final JsonFactory FACTORY = new JsonFactory();
+
+    public enum Workload {
+        SINGLE(1), ASCII(1000), UNICODE(1000), ESCAPED(1000), DECIMAL(1000), WIDE(1000), LARGE(100_000);
+
+        final int count;
+
+        Workload(int count) {
+            this.count = count;
+        }
+    }
+
+    @Param
+    public Workload workload;
+
+    private byte[] bytes;
+
+    @Setup
+    public void prepare() throws IOException {
+        var input = new StringJoiner(",", "[", "]");
+        var expected = new ArrayList<Product>(workload.count);
+        String prefix = switch (workload) {
+            case UNICODE, ESCAPED -> "Café 東京 🍎 ";
+            default -> "Product ";
+        };
+        String encoded = workload == Workload.ESCAPED
+                ? "Caf\\u00e9 \\u6771\\u4eac \\ud83c\\udf4e " : prefix;
+        String price = workload == Workload.DECIMAL ? "1234567890123456789.0123400e-12" : "9.99";
+        var extras = new StringBuilder();
+        if (workload == Workload.WIDE) {
+            for (int i = 0; i < 32; i++) {
+                extras.append(",\"extra").append(i).append("\":[true,null]");
+            }
+        }
+        for (long id = 1; id <= workload.count; id++) {
+            expected.add(new Product(id, prefix + id, new BigDecimal(price)));
+            input.add("{\"id\":" + id + ",\"name\":\"" + encoded + id
+                    + "\",\"price\":" + price + extras + "}");
+        }
+        bytes = input.toString().getBytes(StandardCharsets.UTF_8);
+        if (!expected.equals(jjson()) || !expected.equals(jackson())) {
+            throw new IllegalStateException("Product projection mismatch for " + workload);
+        }
+        var streamed = new ArrayList<Product>();
+        ProductArrayReader.forEach(new ByteArrayInputStream(bytes), streamed::add);
+        if (!expected.equals(streamed)) {
+            throw new IllegalStateException("JJSON stream mismatch for " + workload);
+        }
+        streamed.clear();
+        jacksonStream(new ByteArrayInputStream(bytes), streamed::add);
+        if (!expected.equals(streamed)) {
+            throw new IllegalStateException("Jackson stream mismatch for " + workload);
+        }
+    }
+
+    @Benchmark
+    public List<Product> jjson() {
+        return ProductArrayReader.read(bytes);
+    }
+
+    @Benchmark
+    public List<Product> jackson() throws IOException {
+        try (JsonParser parser = FACTORY.createParser(bytes)) {
+            require(parser.nextToken(), JsonToken.START_ARRAY);
+            var products = new ArrayList<Product>();
+            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                products.add(product(parser));
+            }
+            require(parser.nextToken(), null);
+            return List.copyOf(products);
+        }
+    }
+
+    @Benchmark
+    public void streamJjson(Blackhole results) throws IOException {
+        ProductArrayReader.forEach(new ByteArrayInputStream(bytes), results::consume);
+    }
+
+    @Benchmark
+    public void streamJackson(Blackhole results) throws IOException {
+        jacksonStream(new ByteArrayInputStream(bytes), results::consume);
+    }
+
+    static void jacksonStream(InputStream input, Consumer<Product> sink) throws IOException {
+        try (JsonParser parser = FACTORY.createParser(input)) {
+            require(parser.nextToken(), JsonToken.START_ARRAY);
+            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                sink.accept(product(parser));
+            }
+            require(parser.nextToken(), null);
+        }
+    }
+
+    private static Product product(JsonParser parser) throws IOException {
+        require(parser.currentToken(), JsonToken.START_OBJECT);
+        Long id = null;
+        String name = null;
+        BigDecimal price = null;
+        for (String key = parser.nextFieldName(); key != null; key = parser.nextFieldName()) {
+            JsonToken token = parser.nextToken();
+            switch (key) {
+                case "id" -> {
+                    require(token, JsonToken.VALUE_NUMBER_INT);
+                    id = parser.getLongValue();
+                }
+                case "name" -> {
+                    require(token, JsonToken.VALUE_STRING);
+                    name = parser.getText();
+                }
+                case "price" -> {
+                    if (!token.isNumeric()) {
+                        throw new IOException("Expected a numeric price");
+                    }
+                    price = parser.getDecimalValue();
+                }
+                default -> parser.skipChildren();
+            }
+        }
+        require(parser.currentToken(), JsonToken.END_OBJECT);
+        if (id == null || name == null || price == null) {
+            throw new IOException("Incomplete product");
+        }
+        return new Product(id, name, price);
+    }
+
+    private static void require(JsonToken token, JsonToken expected) throws IOException {
+        if (token != expected) {
+            throw new IOException("Expected " + expected + ", got " + token);
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
+        for (Workload workload : Workload.values()) {
+            var trial = new ProductArrays();
+            trial.workload = workload;
+            trial.prepare();
+            System.out.println(workload + " matched " + workload.count + " products (" + trial.bytes.length + " bytes)");
+        }
+    }
+}

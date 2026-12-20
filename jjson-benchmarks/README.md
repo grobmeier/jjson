@@ -31,6 +31,56 @@ The check compares the generated and handwritten records for every input.
 It verifies SHA-256 digests and the expected graph totals. Each JMH fork
 performs the same checks before timing. A mismatch stops the run.
 
+## Product arrays
+
+Run the array comparison after the Maven build. It needs no external files.
+
+```bash
+bash jjson-benchmarks/run.sh 'benchmark.ProductArrays.*'
+```
+
+Each operation reads one preloaded UTF-8 array. Compare `jjson` with
+`jackson` for immutable lists. Compare `streamJjson` with `streamJackson`
+for callbacks. Each streaming operation opens a fresh `ByteArrayInputStream`
+and sends each record to a JMH blackhole. Each record contains a long ID,
+a name and an exact decimal price. Before timing, each fork compares all
+four ordered results with independently constructed records.
+
+| Workload | Products | Input |
+| --- | ---: | --- |
+| `SINGLE` | 1 | One short ASCII name and a two-decimal price |
+| `ASCII` | 1,000 | The same fields with sequential IDs |
+| `UNICODE` | 1,000 | Accented, Japanese and supplementary characters |
+| `ESCAPED` | 1,000 | The same names as `UNICODE` with JSON escapes |
+| `DECIMAL` | 1,000 | A long decimal price with an exponent |
+| `WIDE` | 1,000 | 32 additional array fields per product to skip |
+| `LARGE` | 100,000 | The same shape as `ASCII` |
+
+Use `-p workload=UNICODE,ESCAPED` to select a pair. The two encodings
+produce the same records from different byte counts. Compare time and
+allocation per document. Only the list methods retain the full result.
+All methods cover valid fixture inputs and exclude file access and setup.
+
+## Check streams larger than 2 GiB
+
+Run this separate check from the JJSON root after the benchmark build.
+It generates the input lazily and needs no fixture files.
+
+```bash
+classpath='jjson-benchmarks/target/classes:jjson-benchmarks/target/dependency/*'
+for mode in jjson jackson late-error; do
+  java -Xms32m -Xmx32m -cp "$classpath" benchmark.LargeArrayCheck "$mode"
+done
+```
+
+The valid array contains 32,769 products. Each of the first 32,768 has
+a 64 KiB ASCII string to skip. The check verifies the first callback
+before the end of the input, the number of records and every value.
+`late-error` checks how JJSON reports an invalid final item after 2 GiB.
+The times include JVM class loading and initialisation during the read.
+Use these runs to check bounded memory and delivery. Use JMH for timing
+comparisons after warmup.
+
 ## Product validation
 
 Run this comparison without downloading the CycloneDX fixtures.

@@ -56,6 +56,11 @@ For update documents,
 [track individual properties](jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
 to distinguish an omitted property from an explicit null.
 
+With the 13-SNAPSHOT plugin and runtime, a reader for a root array can
+[process one item at a time](jjson-stream/README.md#stream-a-root-array)
+from an `InputStream`. The caller owns the stream. Each callback receives
+a validated value. A later error can still invalidate the document.
+
 See the [plugin guide](jjson-codegen-maven-plugin/README.md) for the contract
 subset, Maven configuration, and CycloneDX example. The
 [runtime guide](jjson-stream/README.md) describes error codes, JSON Pointers and source locations.
@@ -65,7 +70,8 @@ subset, Maven configuration, and CycloneDX example. The
 The optional [JMH module](jjson-benchmarks/README.md) compares generated
 readers and handwritten Jackson streaming code on the same preloaded bytes.
 It checks both component identities and ordered dependency graphs against
-21 published CycloneDX files. The default build excludes the module.
+21 published CycloneDX files. The product array workloads compare full
+lists and per-item callbacks separately. The default build excludes the module.
 
 ## SBOM Verifier completeness benchmark
 

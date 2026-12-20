@@ -59,6 +59,14 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>product-array</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/product-array.json</schema>
+                            <readerClass>ProductArrayReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>products</id>
                         <goals><goal>generate</goal></goals>
                         <configuration>

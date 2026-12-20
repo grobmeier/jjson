@@ -4,7 +4,8 @@ cd "$(dirname "$0")"
 classpath='target/classes:target/dependency/*'
 if [[ ${1:-} == --check ]]; then
     java -cp "$classpath" benchmark.Readers
-    exec java -cp "$classpath" benchmark.Validation
+    java -cp "$classpath" benchmark.Validation
+    exec java -cp "$classpath" benchmark.ProductArrays
 fi
 exec java -Djmh.link.address=127.0.0.1 -cp "$classpath" org.openjdk.jmh.Main \
     -f 2 -wi 4 -w 700ms -i 6 -r 700ms -prof gc -foe true \
