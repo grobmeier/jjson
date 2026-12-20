@@ -688,7 +688,7 @@ public abstract class JsonCursor {
                 checkDepth(ancestors + levels);
                 position++;
                 int close = value == '{' ? '}' : ']';
-                int count = value == '[' ? skipLiteralPrefix() : 0;
+                int count = value == '[' ? skipScalarPrefix() : 0;
                 // After a comma, a closing bracket cannot denote an empty array.
                 if (count >= 0 && (count != 0 || !take(close))) {
                     if (closing == null) {
@@ -735,24 +735,39 @@ public abstract class JsonCursor {
 
     // A negative result means the closing bracket was consumed. Otherwise
     // resume at the next item and keep the number of items already checked.
-    private int skipLiteralPrefix() {
+    private int skipScalarPrefix() {
         int p = position;
         int count = 0;
         while (p <= end - Long.BYTES && count < limits.maxArrayItems()) {
-            int length = literalLength(p);
-            if (length == 0) {
+            int stop;
+            int first = source[p];
+            if (first == '"') {
+                stop = shortStringEnd(p + 1);
+                if (stop < 0) {
+                    break;
+                }
+            } else if (first == '-' || (first >= '0' && first <= '9')) {
+                stop = numberEnd(p);
+            } else {
+                int length = literalLength(p);
+                if (length == 0) {
+                    break;
+                }
+                stop = p + length;
+            }
+            if (stop == end) {
                 break;
             }
-            int delimiter = source[p + length];
+            int delimiter = source[stop];
             if (delimiter == ']') {
-                position = p + length + 1;
+                position = stop + 1;
                 return -1;
             }
             if (delimiter != ',') {
                 break;
             }
             count++;
-            p += length + 1;
+            p = stop + 1;
             while (p < end && source[p] == ' ') {
                 p++;
             }
@@ -772,7 +787,10 @@ public abstract class JsonCursor {
 
     // Validate the same grammar for selected and skipped values. Report the first missing digit.
     private void number() {
-        int p = position;
+        position = numberEnd(position);
+    }
+
+    private int numberEnd(int p) {
         if (p < end && source[p] == '-') {
             p++;
         }
@@ -787,7 +805,7 @@ public abstract class JsonCursor {
             }
             p = digits(p);
         }
-        position = p;
+        return p;
     }
 
     private int digits(int p) {

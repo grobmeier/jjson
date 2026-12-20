@@ -156,9 +156,10 @@ public class JsonCursorTest {
     }
 
     @Test
-    public void skipsLiteralArraysWithinTheCurrentWindowAndLimits() {
+    public void skipsScalarArraysWithinTheCurrentWindowAndLimits() {
         for (String array : new String[] {"[]", "[false]", "[null,true,false]", "[true, null]",
-                "[false,0,{}]", "[true,[false,null]]", "[false,  true, null]"}) {
+                "[false,0,{}]", "[true,[false,null]]", "[false,  true, null]",
+                "[1,\"\",true]", "[\"1234567\",0,2]", "[1, -0.5, 23e2, \"a\\tb\"]"}) {
             byte[] source = (array + ",12345678").getBytes(StandardCharsets.UTF_8);
             for (int end = array.length(); end <= source.length; end++) {
                 var cursor = new Cursor("");
@@ -198,6 +199,32 @@ public class JsonCursorTest {
                 String before = limit == 3 ? prefix : prefix + value + ",";
                 assertEquals(before.getBytes(StandardCharsets.UTF_8).length, error.getByteOffset());
             }
+        }
+    }
+
+    @Test
+    public void skippedScalarArraysPreserveLimitsAndSeparatorErrors() {
+        String prefix = "[0, \"seven77\", 2, ";
+        byte[] source = (prefix + "[1],true],12345678").getBytes(StandardCharsets.UTF_8);
+        var exact = new JsonCursor(source, new JsonReadLimits(2, 7, 5)) {};
+        exact.skipValue(0);
+        exact.expect(',');
+        for (int limit = 0; limit < 5; limit++) {
+            var cursor = new JsonCursor(source, new JsonReadLimits(2, 7, limit)) {};
+            var error = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+            assertEquals(JsonReadException.Code.MAX_ITEMS, error.getCode());
+            assertEquals("/" + limit, error.getPointer());
+        }
+        var limited = new JsonCursor(source, new JsonReadLimits(2, 6, 5)) {};
+        var length = assertThrows(JsonReadException.class, () -> limited.skipValue(0));
+        assertEquals(JsonReadException.Code.MAX_LENGTH, length.getCode());
+        assertEquals("/1", length.getPointer());
+
+        for (String token : new String[] {"", "01", "3e+", "\"x\"y", "\"\\q\""}) {
+            var cursor = new Cursor(prefix + token + "],12345678");
+            var error = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+            assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+            assertEquals("/3", error.getPointer());
         }
     }
 
