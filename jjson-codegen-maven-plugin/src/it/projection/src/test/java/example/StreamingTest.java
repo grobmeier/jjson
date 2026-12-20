@@ -225,6 +225,29 @@ public class StreamingTest {
     }
 
     @Test
+    public void alternatingWidthsKeepEarlierCallbacksAndAbsoluteLocations() throws IOException {
+        String wide = "{\"address\":null,\"skip\":\"" + "x".repeat(512) + "\"}";
+        String item = "{\"address\":{\"city\":\"Å🍎\"},\"skip\":[{\"k\":\"}\\\"\"}]}";
+        String start = wide + ",null,";
+        var session = ContactsReader.newSession();
+        for (int split = 5; split < bytes(item).length; split++) {
+            String prefix = "[" + " ".repeat(256 + 8192 - 1 - start.length() - split) + start;
+            String text = prefix + item + "]";
+            var actual = new ArrayList<ContactsReader.Contact>();
+            session.forEach(chunks(text, 8192), actual::add);
+            assertEquals(ContactsReader.read(bytes(text)), actual);
+
+            String invalid = prefix + item.replace("Å", "\\q") + "]";
+            var expected = assertThrows(JsonReadException.class, () -> ContactsReader.read(bytes(invalid)));
+            actual.clear();
+            var error = assertThrows(JsonReadException.class, () -> session.forEach(chunks(invalid, 8192), actual::add));
+            compare(expected, error);
+            assertEquals(2, actual.size());
+            assertNull(actual.get(1));
+        }
+    }
+
+    @Test
     public void splitContainersKeepEscapesAndErrorLocationsAcrossRefills() throws IOException {
         String first = "{\"address\":null,\"skip\":\"" + "x".repeat(128) + "\"}";
         String item = "{\"skip\":[{\"text\":\"🍎}\\\\\\\"[\"}],\"address\":{\"city\":\"Bonn\"}}";
