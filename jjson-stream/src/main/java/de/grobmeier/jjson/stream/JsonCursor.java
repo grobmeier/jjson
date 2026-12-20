@@ -225,6 +225,27 @@ public abstract class JsonCursor {
             throw typeError(expected, "Expected a JSON digit");
         }
         number();
+        int digitsStart = first == '-' ? start + 1 : start;
+        if (position - digitsStart <= 18) {
+            long unscaled = 0;
+            int scale = 0;
+            for (int i = digitsStart; i < position; i++) {
+                int ch = source[i];
+                if (ch == '.') {
+                    scale = position - i - 1;
+                } else if (ch == 'e' || ch == 'E') {
+                    return parseDecimalText(start);
+                } else {
+                    // number() validated the token. Up to 18 digits always fit in a long.
+                    unscaled = unscaled * 10 + (ch - '0');
+                }
+            }
+            return BigDecimal.valueOf(first == '-' ? -unscaled : unscaled, scale);
+        }
+        return parseDecimalText(start);
+    }
+
+    private BigDecimal parseDecimalText(int start) {
         try {
             return new BigDecimal(new String(source, start, position - start, StandardCharsets.US_ASCII));
         } catch (NumberFormatException failure) {

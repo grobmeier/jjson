@@ -131,6 +131,47 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void preservesExactScaleAcrossPlainAndExponentForms() {
+        for (String token : new String[] {"0", "-0", "0.000", "-0.00", "1.20", "-0.00000000000000001",
+                "999999999999999999", "-999999999999999999", "99999999999999999.9", "9999999999999999999",
+                "-999999999999999999.9", "9223372036854775807", "-9223372036854775808",
+                "1e2", "-1.20E+2", "0.10e-9", "1234567890123456789.0123400e-12"}) {
+            var cursor = new Cursor(" \n" + token + " ");
+            assertEquals(token, new BigDecimal(token), cursor.readDecimal());
+            cursor.finish();
+        }
+    }
+
+    @Test
+    public void matchesBigDecimalAcrossAllShortDecimalPointPositions() {
+        String digits = "9234567890123456789";
+        for (int length = 1; length <= digits.length(); length++) {
+            for (int scale = 0; scale < length; scale++) {
+                var expected = new BigDecimal(digits.substring(0, length)).movePointLeft(scale);
+                for (var value : new BigDecimal[] {expected, expected.negate()}) {
+                    var cursor = new Cursor(value.toPlainString());
+                    assertEquals(value, cursor.readDecimal());
+                    cursor.finish();
+                }
+            }
+        }
+    }
+
+    @Test
+    public void preservesIntegerRangeAndBoundDiagnostics() {
+        assertEquals(Long.MAX_VALUE, new Cursor("9223372036854775807").readInteger());
+        assertEquals(Long.MIN_VALUE, new Cursor("-9223372036854775808").readInteger());
+        assertEquals(-12L, new Cursor("-12.00").readInteger());
+        var fractional = assertThrows(JsonReadException.class, () -> new Cursor("  -0.01").readInteger());
+        assertEquals(JsonReadException.Code.INTEGER_RANGE, fractional.getCode());
+        assertEquals(2, fractional.getByteOffset());
+        var bound = assertThrows(JsonReadException.class,
+                () -> new Cursor("  1.00").readDecimal(null, false, BigDecimal.ONE, true));
+        assertEquals(JsonReadException.Code.EXCLUSIVE_MAXIMUM, bound.getCode());
+        assertEquals(2, bound.getByteOffset());
+    }
+
+    @Test
     public void detectsDuplicatesInBothMaskWidths() {
         var cursor = new Cursor("");
         assertEquals(4, cursor.mark(0, 2));
