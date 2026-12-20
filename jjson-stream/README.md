@@ -78,6 +78,43 @@ Memory use also depends on the decoded item and any data the consumer retains.
   absolute document locations. An `int` getter throws `ArithmeticException`
   if its coordinate exceeds `Integer.MAX_VALUE`.
 
+## Reuse a session
+
+Use a session to reduce buffer allocation across independent streams.
+For a single document, the static `forEach` method needs no session.
+Both APIs use the same validation, delivery and error rules.
+
+```java
+// Inside a method that receives paths and a Consumer<Long> named accept
+var session = ScoresReader.newSession(JsonReadLimits.DEFAULT, 1024);
+for (var path : paths) {
+    try (var input = java.nio.file.Files.newInputStream(path)) {
+        session.forEach(input, accept);
+    }
+}
+```
+
+`ScoresReader.newSession()` returns a
+`de.grobmeier.jjson.stream.JsonArraySession<Long>` with the default limits
+and 8 MiB per encoded item. The two-argument factory fixes the supplied
+limits for every call. It rejects null limits and non-positive byte limits.
+Generate the reader with the matching 13-SNAPSHOT plugin and runtime.
+
+- Use one session per active read. Concurrent calls and calls from the
+  session's own callback throw `IllegalStateException` before reading the
+  second stream. A later call can use another thread.
+- Each call starts at byte zero, line one and column one. Null inputs or
+  consumers cause `NullPointerException` before the reader consumes input.
+- After success or failure, the session releases the input and consumer.
+  The caller closes each stream. The next document needs no reset.
+  Values from earlier callbacks stay valid.
+- An idle session can retain up to 8 KiB each for input and item bytes,
+  4,096 characters each for decoded text and decimals, and bounded nesting
+  state. The session discards larger buffers after the call.
+- Buffers can contain data from previous documents. Use separate sessions
+  across trust boundaries. Discard the session to release its buffers.
+  The session needs no close call.
+
 ## Per-read limits
 
 Regenerate your reader with the matching plugin to use the two-argument

@@ -15,6 +15,7 @@
  */
 package example;
 
+import de.grobmeier.jjson.stream.JsonArraySession;
 import de.grobmeier.jjson.stream.JsonReadException;
 import de.grobmeier.jjson.stream.JsonReadException.Code;
 import de.grobmeier.jjson.stream.JsonReadLimits;
@@ -28,12 +29,17 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 import static example.ReaderAssertions.bytes;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 public class StreamingTest {
@@ -289,6 +295,149 @@ public class StreamingTest {
             var actual = assertThrows(JsonReadException.class, () -> ContactsReader.forEach(chunks(text), c -> {}));
             compare(expected, actual);
         }
+    }
+
+    @Test
+    public void sessionKeepsResultsIndependentAcrossDocuments() throws IOException {
+        JsonArraySession<ContactsReader.Contact> contacts = ContactsReader.newSession();
+        String text = "[{\"address\":{\"city\":\"東京 🍎\"}},null]";
+        var saved = new ArrayList<ContactsReader.Contact>();
+        contacts.forEach(chunks(text), saved::add);
+        contacts.forEach(chunks("null"), item -> fail());
+        contacts.forEach(chunks("[]"), item -> fail());
+        contacts.forEach(chunks(text.replace("東京", "Zürich"), 256), item -> {});
+        assertEquals(ContactsReader.read(bytes(text)), saved);
+
+        JsonArraySession<Map<String, BigDecimal>> prices = PricesReader.newSession();
+        String values = "[{\"a\":1.200,\"b\":3.45e-7},{}]";
+        var maps = new ArrayList<Map<String, BigDecimal>>();
+        prices.forEach(chunks(values), maps::add);
+        prices.forEach(chunks("[{\"a\":0.00999}]"), item -> {});
+        assertEquals(PricesReader.read(bytes(values)), maps);
+        assertThrows(UnsupportedOperationException.class, () -> maps.get(0).clear());
+    }
+
+    @Test
+    public void sessionResetsLocationsAndCallbacksAfterEveryFailure() throws IOException {
+        var session = ContactsReader.newSession();
+        String valid = "{\"address\":{\"city\":\"" + "é".repeat(5000) + "\"}}";
+        String prefix = "[null,\r\n" + valid + ",\r\n";
+        for (String end : List.of("false]", "{\"address\":{\"city\":\"\\q\"}}]", "{\"address\":null}] extra")) {
+            String input = prefix + end;
+            var expected = assertThrows(JsonReadException.class, () -> ContactsReader.read(bytes(input)));
+            for (int size : new int[] {1, 23, 8192}) {
+                var delivered = new ArrayList<ContactsReader.Contact>();
+                var error = assertThrows(JsonReadException.class, () ->
+                        session.forEach(chunks(input, size), delivered::add));
+                compare(expected, error);
+                assertEquals(end.endsWith("extra") ? 3 : 2, delivered.size());
+                var next = assertThrows(JsonReadException.class, () ->
+                        session.forEach(chunks("[false]"), item -> fail()));
+                compare(assertThrows(JsonReadException.class, () -> ContactsReader.read(bytes("[false]"))), next);
+                session.forEach(chunks("[null]"), delivered::add);
+                assertNull(delivered.get(delivered.size() - 1));
+            }
+        }
+    }
+
+    @Test
+    public void sessionAppliesFixedLimitsToEveryCall() throws IOException {
+        var scores = ScoresReader.newSession(new JsonReadLimits(1, 10, 2), 2);
+        for (int size : new int[] {1, 64}) {
+            var accepted = new ArrayList<Long>();
+            var oversized = assertThrows(JsonReadException.class, () ->
+                    scores.forEach(chunks("[5,0.0]", size), accepted::add));
+            assertEquals(Code.MAX_ITEM_BYTES, oversized.getCode());
+            assertEquals(5, oversized.getByteOffset());
+            assertEquals("/1", oversized.getPointer());
+            assertEquals(List.of(5L), accepted);
+            assertEquals(Code.MAX_ITEMS, assertThrows(JsonReadException.class, () ->
+                    scores.forEach(chunks("[5,0,10]", size), ignored -> {})).getCode());
+            assertEquals(Code.MIN_ITEMS, assertThrows(JsonReadException.class, () ->
+                    scores.forEach(chunks("[]", size), ignored -> fail())).getCode());
+            scores.forEach(chunks("[10,0]", size), accepted::add);
+            assertEquals(List.of(5L, 10L, 0L), accepted);
+        }
+        var contacts = ContactsReader.newSession(new JsonReadLimits(3, 10, 1), 128);
+        String input = "[{\"address\":null,\"skip\":[true,null]}]";
+        var limit = assertThrows(JsonReadException.class, () ->
+                contacts.forEach(chunks(input), ignored -> fail()));
+        assertEquals(Code.MAX_ITEMS, limit.getCode());
+        assertEquals("/0/skip/1", limit.getPointer());
+    }
+
+    @Test
+    public void sessionRejectsInvalidArgumentsBeforeReadingAndRecovers() throws IOException {
+        assertThrows(NullPointerException.class, () -> ScoresReader.newSession(null, 10));
+        for (int limit : new int[] {0, -1}) {
+            assertThrows(IllegalArgumentException.class, () -> ScoresReader.newSession(JsonReadLimits.DEFAULT, limit));
+        }
+        var session = ScoresReader.newSession();
+        var input = chunks("[5]");
+        assertThrows(NullPointerException.class, () -> session.forEach(null, item -> fail()));
+        assertThrows(NullPointerException.class, () -> session.forEach(input, null));
+        var scores = new ArrayList<Long>();
+        session.forEach(input, scores::add);
+        assertEquals(List.of(5L), scores);
+    }
+
+    @Test
+    public void sessionReleasesTheStreamAfterCallbackAndIoFailures() throws IOException {
+        var session = ScoresReader.newSession();
+        var failure = new IOException("source");
+        var broken = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw failure;
+            }
+        };
+        assertSame(failure, assertThrows(IOException.class, () -> session.forEach(broken, item -> fail())));
+        var stop = new IllegalStateException("stop");
+        assertSame(stop, assertThrows(IllegalStateException.class, () ->
+                session.forEach(chunks("[0,5,10]", 256), item -> { throw stop; })));
+        var scores = new ArrayList<Long>();
+        session.forEach(chunks("[10]"), scores::add);
+        assertEquals(List.of(10L), scores);
+    }
+
+    @Test
+    public void sessionRejectsRecursiveAndConcurrentReadsWithoutTouchingTheirStreams() throws Exception {
+        var session = ScoresReader.newSession();
+        var nested = chunks("[0]");
+        var concurrent = chunks("[5]");
+        var entered = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var first = executor.submit(() -> {
+                var items = new ArrayList<Long>();
+                session.forEach(chunks("[10,5]"), item -> {
+                    items.add(item);
+                    if (item == 10L) {
+                        assertThrows(IllegalStateException.class, () -> session.forEach(nested, ignored -> fail()));
+                        entered.countDown();
+                        try {
+                            assertTrue(resume.await(10, TimeUnit.SECONDS));
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new AssertionError(interrupted);
+                        }
+                    }
+                });
+                return items;
+            });
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            assertThrows(IllegalStateException.class, () -> session.forEach(concurrent, ignored -> fail()));
+            resume.countDown();
+            assertEquals(List.of(10L, 5L), first.get(10, TimeUnit.SECONDS));
+        } finally {
+            resume.countDown();
+            executor.shutdownNow();
+        }
+        var scores = new ArrayList<Long>();
+        session.forEach(nested, scores::add);
+        session.forEach(concurrent, scores::add);
+        assertEquals(List.of(0L, 5L), scores);
     }
 
     private static void compare(JsonReadException expected, JsonReadException actual) {

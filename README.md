@@ -60,6 +60,8 @@ With the 13-SNAPSHOT plugin and runtime, a reader for a root array can
 [process one item at a time](jjson-stream/README.md#stream-a-root-array)
 from an `InputStream`. The caller owns the stream. Each callback receives
 a validated value. A later error can still invalidate the document.
+For repeated imports, [reuse a session](jjson-stream/README.md#reuse-a-session)
+to keep bounded scratch buffers between documents.
 
 See the [plugin guide](jjson-codegen-maven-plugin/README.md) for the contract
 subset, Maven configuration, and CycloneDX example. The

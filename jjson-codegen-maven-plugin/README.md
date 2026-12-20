@@ -161,6 +161,13 @@ For `[5, 2]`, this code prints `5` before the reader reports `ENUM` at
 `/1`. See [streaming limits and delivery](../jjson-stream/README.md#stream-a-root-array)
 and the [consumer tests](src/it/projection/src/test/java/example/StreamingTest.java).
 
+Root-array readers also generate `newSession()` and
+`newSession(JsonReadLimits limits, int maxItemBytes)`. Both return a
+`JsonArraySession<T>` with the same item type as the callback. Use
+`session.forEach(input, consumer)` for each independent document.
+The [session guide](../jjson-stream/README.md#reuse-a-session) explains
+ownership, fixed limits and buffer retention.
+
 ## Missing properties and explicit nulls
 
 By default, an absent optional property and an allowed JSON null both
