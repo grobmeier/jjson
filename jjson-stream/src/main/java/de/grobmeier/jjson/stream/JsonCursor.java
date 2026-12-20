@@ -153,11 +153,7 @@ public abstract class JsonCursor {
     }
 
     protected final int mark(int seen, int field) {
-        int flag = 1 << field;
-        if ((seen & flag) != 0) {
-            throw duplicateMember();
-        }
-        return seen | flag;
+        return (int) mark((long) seen, field & 31);
     }
 
     protected final long mark(long seen, int bit) {
@@ -282,11 +278,10 @@ public abstract class JsonCursor {
     }
 
     protected final long readInteger() {
-        whitespace();
         // Up to 18 digits fit in a long. Let the existing exact conversion handle
         // larger tokens, fractions, exponents and malformed input.
-        int i = position;
-        boolean negative = i < end && source[i] == '-';
+        int i = valueOffset();
+        boolean negative = peek() == '-';
         if (negative) {
             i++;
         }
@@ -307,16 +302,14 @@ public abstract class JsonCursor {
 
     protected final BigDecimal readDecimal(BigDecimal lower, boolean excludeLower,
             BigDecimal upper, boolean excludeUpper) {
-        whitespace();
-        int start = position;
+        int start = valueOffset();
         BigDecimal value = decimal("number");
         checkBounds(value, start, lower, excludeLower, upper, excludeUpper);
         return value;
     }
 
     protected final long readInteger(BigDecimal lower, boolean excludeLower, BigDecimal upper, boolean excludeUpper) {
-        whitespace();
-        int start = position;
+        int start = valueOffset();
         BigDecimal value = decimal("integer");
         try {
             long result = value.longValueExact();
@@ -335,6 +328,23 @@ public abstract class JsonCursor {
         if (upper != null && value.compareTo(upper) > (excludeUpper ? -1 : 0)) {
             throw failure(excludeUpper ? Code.EXCLUSIVE_MAXIMUM : Code.MAXIMUM, "Number above the upper bound", start);
         }
+    }
+
+    // Up to six ASCII bytes and both quotes fit in one word. Match the colon separately.
+    // Zero cannot match a quoted name. Defer short windows and tighter limits to scanString.
+    protected final long nameWord() {
+        return valueOffset() <= end - Long.BYTES && limits.maxStringLength() >= 6
+                ? (long) ASCII_WORD.get(source, position) : 0L;
+    }
+
+    protected final int acceptName(int length, int field) {
+        textStart = position + 1;
+        textEnd = textStart + length;
+        position = textEnd + 1;
+        expect(':');
+        textIsAscii = true;
+        decodedLength = -1;
+        return field;
     }
 
     protected final boolean scanString() {
@@ -614,13 +624,12 @@ public abstract class JsonCursor {
 
     private void literal(String word) {
         // The caller already matched the first byte.
+        position++;
         for (int i = 1; i < word.length(); i++) {
-            if (position + i == end || source[position + i] != word.charAt(i)) {
-                position += i;
+            if (!takeRaw(word.charAt(i))) {
                 throw error("Invalid JSON literal");
             }
         }
-        position += word.length();
     }
 
     protected final void expect(int ch) {
@@ -633,16 +642,8 @@ public abstract class JsonCursor {
     }
 
     protected final boolean take(int ch) {
-        int value = peek();
-        if (value >= 0 && value <= ' ') {
-            whitespace();
-            value = peek();
-        }
-        if (value != ch) {
-            return false;
-        }
-        position++;
-        return true;
+        whitespace();
+        return takeRaw(ch);
     }
 
     private boolean takeRaw(int ch) {
@@ -692,13 +693,15 @@ public abstract class JsonCursor {
     }
 
     static String tokenType(int token) {
+        if (token == '-' || (token >= '0' && token <= '9')) {
+            return "number";
+        }
         return switch (token) {
             case '"' -> "string";
             case 't', 'f' -> "boolean";
             case 'n' -> "null";
             case '{' -> "object";
             case '[' -> "array";
-            case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> "number";
             default -> null;
         };
     }

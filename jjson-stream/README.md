@@ -18,6 +18,10 @@ If a map permits null values, `map.containsKey(key)` tells you whether
 the input included the key. A missing key and an explicit null both
 return null from `map.get(key)`.
 
+Use matching plugin and runtime versions when you regenerate a reader.
+The 13-SNAPSHOT runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
+for generated readers. Older generated readers still use the existing scanner.
+
 ## Stream a root array
 
 Regenerate a root-array reader with the 13-SNAPSHOT plugin and use the
