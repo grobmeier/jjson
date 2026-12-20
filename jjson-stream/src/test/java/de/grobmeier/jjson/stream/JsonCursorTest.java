@@ -135,6 +135,27 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void validatesShortSkippedStringsWithinEachInputWindow() {
+        for (String token : new String[] {"\"\"", "\"a\"", "\"1234567\"", "\"12345678\"",
+                "\"a\\\"b\"", "\"aé\"", "\"🍎\"", "\"a\\tb\""}) {
+            byte[] bytes = (token + ",12345678").getBytes(StandardCharsets.UTF_8);
+            int size = bytes.length - 9;
+            for (int end = size; end <= bytes.length; end++) {
+                var cursor = new Cursor("");
+                cursor.useItem(bytes, 0, end, false);
+                cursor.skipValue(0);
+                assertEquals(size, cursor.itemEnd());
+            }
+        }
+        byte[] longString = "\"1234567\",12345678".getBytes(StandardCharsets.UTF_8);
+        var limited = new JsonCursor(longString, new JsonReadLimits(1, 6, 1)) {};
+        var limit = assertThrows(JsonReadException.class, () -> limited.skipValue(0));
+        assertEquals(JsonReadException.Code.MAX_LENGTH, limit.getCode());
+        var invalid = new Cursor("\"ab\t\",12345678");
+        assertEquals(3, assertThrows(JsonReadException.class, () -> invalid.skipValue(0)).getByteOffset());
+    }
+
+    @Test
     public void skipsLiteralArraysWithinTheCurrentWindowAndLimits() {
         for (String array : new String[] {"[]", "[false]", "[null,true,false]", "[true, null]",
                 "[false,0,{}]", "[true,[false,null]]"}) {
