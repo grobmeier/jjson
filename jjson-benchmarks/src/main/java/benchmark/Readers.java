@@ -47,11 +47,10 @@ public class Readers {
     private final DslInput dsl = new DslInput();
     private final List<byte[]> files = new ArrayList<>();
 
-    @Setup
-    public void load() throws Exception {
-        int components = 0;
-        int dependencies = 0;
-        int edges = 0;
+    record Fixture(Path path, byte[] bytes) {}
+
+    static List<Fixture> documents(String workload) throws Exception {
+        var documents = new ArrayList<Fixture>();
         Path repository = Path.of(System.getenv().getOrDefault("JJSON_FIXTURES",
                 Path.of(System.getProperty("user.home"), ".m2", "repository").toString()));
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
@@ -74,15 +73,27 @@ public class Readers {
             if (!HexFormat.of().formatHex(sha256.digest(bytes)).equals(entry[0])) {
                 throw new IOException("Wrong SHA-256 for " + path);
             }
+            documents.add(new Fixture(path, bytes));
+        }
+        return documents;
+    }
+
+    @Setup
+    public void load() throws Exception {
+        int components = 0;
+        int dependencies = 0;
+        int edges = 0;
+        for (var fixture : documents(workload)) {
+            byte[] bytes = fixture.bytes();
             var identities = CdxReader.read(bytes);
             if (!identities.equals(JacksonProjection.read(bytes))
                     || !identities.equals(jackson3.identities(bytes)) || !identities.equals(dsl.identities(bytes))) {
-                throw new IllegalStateException("Component identities differ in " + path);
+                throw new IllegalStateException("Component identities differ in " + fixture.path());
             }
             var graph = GraphReader.read(bytes);
             if (!graph.equals(JacksonGraph.read(bytes))
                     || !graph.equals(jackson3.graph(bytes)) || !graph.equals(dsl.graph(bytes))) {
-                throw new IllegalStateException("Dependency graphs differ in " + path);
+                throw new IllegalStateException("Dependency graphs differ in " + fixture.path());
             }
             components += graph.components() == null ? 0 : graph.components().size();
             dependencies += graph.dependencies().size();

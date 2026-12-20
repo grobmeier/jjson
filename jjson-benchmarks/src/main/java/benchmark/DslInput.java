@@ -19,6 +19,7 @@ import com.dslplatform.json.DslJson;
 import com.dslplatform.json.JsonReader;
 import com.dslplatform.json.NumberConverter;
 import java.io.IOException;
+import java.io.InputStream;
 
 final class DslInput extends CycloneDxInput {
     private final JsonReader<?> reader = new DslJson<>().newReader();
@@ -28,6 +29,13 @@ final class DslInput extends CycloneDxInput {
     void start(byte[] bytes) throws IOException {
         pending = 0;
         reader.process(bytes, bytes.length);
+        reader.getNextToken();
+    }
+
+    @Override
+    void start(InputStream input) throws IOException {
+        pending = 0;
+        reader.process(input);
         reader.getNextToken();
     }
 

@@ -1,0 +1,16 @@
+{
+  "type": "array",
+  "items": {
+    "title": "Component",
+    "type": "object",
+    "required": ["type", "group", "name", "version", "scope"],
+    "additionalProperties": true,
+    "properties": {
+      "type": {"type": "string"},
+      "group": {"type": "string"},
+      "name": {"type": "string"},
+      "version": {"type": "string"},
+      "scope": {"type": "string"}
+    }
+  }
+}

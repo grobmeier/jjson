@@ -16,14 +16,18 @@
 package benchmark;
 
 import benchmark.generated.CdxReader;
+import benchmark.generated.ComponentArrayReader.Component;
 import benchmark.generated.GraphReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Shared handwritten projections for the Jackson 3 and DSL-JSON token readers. */
 abstract class CycloneDxInput {
     abstract void start(byte[] bytes) throws IOException;
+    abstract void start(InputStream input) throws IOException;
     abstract void object() throws IOException;
     abstract String nextField() throws IOException;
     abstract boolean array() throws IOException;
@@ -33,6 +37,36 @@ abstract class CycloneDxInput {
     abstract void skip() throws IOException;
     abstract void finish() throws IOException;
     abstract void release();
+
+    final void streamComponents(InputStream input, Consumer<Component> sink) throws IOException {
+        start(input);
+        try {
+            if (!array()) {
+                throw new IOException("Missing component array");
+            }
+            while (nextItem()) {
+                object();
+                String type = null, group = null, name = null, version = null, scope = null;
+                for (String key; (key = nextField()) != null;) {
+                    switch (key) {
+                        case "type" -> type = string();
+                        case "group" -> group = string();
+                        case "name" -> name = string();
+                        case "version" -> version = string();
+                        case "scope" -> scope = string();
+                        default -> skip();
+                    }
+                }
+                if (type == null || group == null || name == null || version == null || scope == null) {
+                    throw new IOException("Incomplete component");
+                }
+                sink.accept(new Component(type, group, name, version, scope));
+            }
+            finish();
+        } finally {
+            release();
+        }
+    }
 
     final CdxReader.Bom identities(byte[] bytes) throws IOException {
         start(bytes);

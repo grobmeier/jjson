@@ -69,6 +69,14 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>component-array</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/component-array.json</schema>
+                            <readerClass>ComponentArrayReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>product-array</id>
                         <goals><goal>generate</goal></goals>
                         <configuration>
