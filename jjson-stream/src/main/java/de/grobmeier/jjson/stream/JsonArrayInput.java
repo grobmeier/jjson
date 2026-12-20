@@ -138,12 +138,18 @@ final class JsonArrayInput {
     private void advanceTo(int end) {
         while (next < end) {
             int start = next;
-            while (next <= end - Long.BYTES && JsonCursor.plainAscii(buffer, next)) {
+            int width = 0;
+            while (next <= end - Long.BYTES) {
+                int columns = JsonCursor.columns(buffer, next);
+                if (columns < 0) {
+                    break;
+                }
+                width += columns;
                 next += Long.BYTES;
             }
-            if (next > start) {
+            if (next != start) {
                 offset += next - start;
-                column += next - start;
+                column += width;
                 afterCR = false;
             }
             if (next < end) {

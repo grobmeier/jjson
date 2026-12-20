@@ -162,6 +162,39 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void keepsArrayCountsWhenLiteralsGiveWayToOtherValues() {
+        for (String value : new String[] {"1.25", "\"東京\"", "{\"a\":true}", "[null,0]", "true "}) {
+            String prefix = "[true,false,null,\r\n ";
+            byte[] source = (prefix + value + ",false],12345678").getBytes(StandardCharsets.UTF_8);
+            var exact = new JsonCursor(source, new JsonReadLimits(2, 4, 5)) {};
+            exact.skipValue(0);
+            exact.expect(',');
+            for (int limit : new int[] {3, 4}) {
+                var cursor = new JsonCursor(source, new JsonReadLimits(2, 4, limit)) {};
+                var error = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+                assertEquals(JsonReadException.Code.MAX_ITEMS, error.getCode());
+                assertEquals("/" + limit, error.getPointer());
+                String before = limit == 3 ? prefix : prefix + value + ",";
+                assertEquals(before.getBytes(StandardCharsets.UTF_8).length, error.getByteOffset());
+            }
+        }
+    }
+
+    @Test
+    public void rejectsTrailingCommasAfterSkippedLiteralPrefixes() {
+        for (String gap : new String[] {"", " ", "\r\n\t"}) {
+            String prefix = "[null,true," + gap;
+            byte[] source = (prefix + "],12345678").getBytes(StandardCharsets.UTF_8);
+            for (int limit : new int[] {2, 3, Integer.MAX_VALUE}) {
+                var cursor = new JsonCursor(source, new JsonReadLimits(1, 0, limit)) {};
+                var error = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+                assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+                assertEquals(prefix.length(), error.getByteOffset());
+            }
+        }
+    }
+
+    @Test
     public void reportsTheFirstWrongByteInsideSkippedLiteralArrays() {
         for (String value : new String[] {"truX", "falsX", "nulX", "trueX", "nullX"}) {
             String input = "[true," + value + "],12345678";
