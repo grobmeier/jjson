@@ -51,7 +51,8 @@ public class ProductArrays {
     public enum Workload {
         SINGLE(1), ASCII(1000), UNICODE(1000), ESCAPED(1000), DECIMAL(1000), MIXED(1000),
         SHUFFLED(1000), SPACED(1000), WIDE(1000), WIDE_VARIED(1000),
-        WIDE_STRINGS(1000), WIDE_UTF8(1000), WIDE_ARRAYS(1000), LARGE(100_000);
+        WIDE_STRINGS(1000), WIDE_UTF8(1000), WIDE_ARRAYS(1000),
+        ALTERNATING(1000), IRREGULAR(1000), REPEATED(1000), REPEATED_UTF8(1000), EMPTY(1000), LARGE(100_000);
 
         final int count;
 
@@ -75,8 +76,6 @@ public class ProductArrays {
             case UNICODE, ESCAPED -> "Café 東京 🍎 ";
             default -> "Product ";
         };
-        String encoded = workload == Workload.ESCAPED
-                ? "Caf\\u00e9 \\u6771\\u4eac \\ud83c\\udf4e " : prefix;
         String[] prices = switch (workload) {
             case DECIMAL -> new String[] {"1234567890123456789.0123400e-12"};
             case MIXED -> new String[] {"9.99", "-0.000", "1.20E+5", "-3.14159265e-8",
@@ -87,7 +86,8 @@ public class ProductArrays {
         var extras = new StringBuilder();
         String[] values = switch (workload) {
             case WIDE -> new String[] {"[true,null]"};
-            case WIDE_VARIED -> new String[] {"false", "null", "-12.40e+2", "\"café\\n東京\"", "{\"ok\":false}",
+            case WIDE_VARIED, ALTERNATING, IRREGULAR -> new String[] {
+                    "false", "null", "-12.40e+2", "\"café\\n東京\"", "{\"ok\":false}",
                     "[1, \"two\", true]", "[]", "[false, true, null]"};
             case WIDE_STRINGS -> new String[] {"\"ok\"", "\"abcdefg\"", "\"12345678\"",
                     "\"a longer ASCII string with a \\\"quote\\\" and a \\\\ slash\""};
@@ -97,18 +97,29 @@ public class ProductArrays {
                     "[\"first\",\"second\",0,1,2]", "[false,[1,2],{\"ok\":true}]"};
             default -> null;
         };
+        int[] lengths = new int[33];
         if (values != null) {
             String key = workload == Workload.WIDE ? "extra" : "info";
-            for (int i = 0; i < 32; i++) {
+            for (int i = 0; i + 1 < lengths.length; i++) {
                 extras.append(",\"").append(key).append(i).append("\":").append(values[i % values.length]);
+                lengths[i + 1] = extras.length();
             }
         }
+        var sizes = new java.util.Random(42);
         for (long id = 1; id <= workload.count; id++) {
             String price = prices[(int) ((id - 1) % prices.length)];
-            expected.add(new Product(id, prefix + id, new BigDecimal(price)));
+            String label = switch (workload) {
+                case REPEATED -> "Standard";
+                case REPEATED_UTF8 -> "Café 東京 🍎";
+                case EMPTY -> "";
+                default -> prefix + id;
+            };
+            expected.add(new Product(id, label, new BigDecimal(price)));
             String colon = workload == Workload.SPACED ? " : " : ":";
             String key = "\"id\"" + colon + id;
-            String name = "\"name\"" + colon + "\"" + encoded + id + "\"";
+            String encoded = workload == Workload.ESCAPED
+                    ? "Caf\\u00e9 \\u6771\\u4eac \\ud83c\\udf4e " + id : label;
+            String name = "\"name\"" + colon + "\"" + encoded + "\"";
             String amount = "\"price\"" + colon + price;
             String fields = workload == Workload.SHUFFLED ? switch ((int) (id % 6)) {
                 case 0 -> String.join(",", key, name, amount);
@@ -118,7 +129,12 @@ public class ProductArrays {
                 case 4 -> String.join(",", amount, name, key);
                 default -> String.join(",", name, key, amount);
             } : String.join(",", key, name, amount);
-            input.add("{" + fields + extras + "}");
+            int length = switch (workload) {
+                case ALTERNATING -> id % 2 == 0 ? extras.length() : 0;
+                case IRREGULAR -> lengths[sizes.nextInt(lengths.length)];
+                default -> extras.length();
+            };
+            input.add("{" + fields + extras.substring(0, length) + "}");
         }
         bytes = input.toString().getBytes(StandardCharsets.UTF_8);
         if (!expected.equals(jjson()) || !expected.equals(jackson())) {
