@@ -50,7 +50,8 @@ public class ProductArrays {
 
     public enum Workload {
         SINGLE(1), ASCII(1000), UNICODE(1000), ESCAPED(1000), DECIMAL(1000), MIXED(1000),
-        SHUFFLED(1000), SPACED(1000), WIDE(1000), WIDE_VARIED(1000), LARGE(100_000);
+        SHUFFLED(1000), SPACED(1000), WIDE(1000), WIDE_VARIED(1000),
+        WIDE_STRINGS(1000), WIDE_UTF8(1000), WIDE_ARRAYS(1000), LARGE(100_000);
 
         final int count;
 
@@ -84,15 +85,22 @@ public class ProductArrays {
             default -> new String[] {"9.99"};
         };
         var extras = new StringBuilder();
-        if (workload == Workload.WIDE) {
-            for (int i = 0; i < 32; i++) {
-                extras.append(",\"extra").append(i).append("\":[true,null]");
-            }
-        } else if (workload == Workload.WIDE_VARIED) {
-            String[] values = {"false", "null", "-12.40e+2", "\"café\\n東京\"", "{\"ok\":false}",
+        String[] values = switch (workload) {
+            case WIDE -> new String[] {"[true,null]"};
+            case WIDE_VARIED -> new String[] {"false", "null", "-12.40e+2", "\"café\\n東京\"", "{\"ok\":false}",
                     "[1, \"two\", true]", "[]", "[false, true, null]"};
+            case WIDE_STRINGS -> new String[] {"\"ok\"", "\"abcdefg\"", "\"12345678\"",
+                    "\"a longer ASCII string with a \\\"quote\\\" and a \\\\ slash\""};
+            case WIDE_UTF8 -> new String[] {"\"café\\n東京\"", "\"Grüße aus München\"", "\"日本語の文章\"",
+                    "\"😀🍎🌍\\t🚀\""};
+            case WIDE_ARRAYS -> new String[] {"[1, \"two\", true]", "[null, -12.50, 123, false]",
+                    "[\"first\",\"second\",0,1,2]", "[false,[1,2],{\"ok\":true}]"};
+            default -> null;
+        };
+        if (values != null) {
+            String key = workload == Workload.WIDE ? "extra" : "info";
             for (int i = 0; i < 32; i++) {
-                extras.append(",\"info").append(i).append("\":").append(values[i % values.length]);
+                extras.append(",\"").append(key).append(i).append("\":").append(values[i % values.length]);
             }
         }
         for (long id = 1; id <= workload.count; id++) {
