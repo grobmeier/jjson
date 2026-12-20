@@ -124,6 +124,23 @@ public class StreamingTest {
     }
 
     @Test
+    public void countsColumnsAfterMixedSkippedValuesAndLineBreaks() {
+        for (int padding = 0; padding < Long.BYTES; padding++) {
+            String prefix = "[{\"address\":null,\"skip\":[true,null,\r\n\t\""
+                    + "x".repeat(padding) + "é🍎東京".repeat(4) + "\",[false,0]]},";
+            String text = prefix + "false]";
+            var expected = assertThrows(JsonReadException.class, () -> ContactsReader.read(bytes(text)));
+            for (int chunk : new int[] {1, 23, 256}) {
+                var actual = assertThrows(JsonReadException.class, () ->
+                        ContactsReader.forEach(chunks(text, chunk), ignored -> {}));
+                compare(expected, actual);
+                assertEquals(2, actual.getLine());
+                assertEquals(1 + prefix.codePointCount(prefix.indexOf('\n') + 1, prefix.length()), actual.getColumn());
+            }
+        }
+    }
+
+    @Test
     public void deliversImmutableValuesAcrossOneByteReads() throws IOException {
         var contacts = new ArrayList<ContactsReader.Contact>();
         String json = """

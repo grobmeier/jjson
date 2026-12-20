@@ -352,9 +352,19 @@ public abstract class JsonCursor {
         return scanQuoted(limits.maxStringLength(), true);
     }
 
-    static boolean plainAscii(byte[] input, int at) {
+    // Only count validated input. Leave control bytes to the CR/LF tracker.
+    static int columns(byte[] input, int at) {
         long bytes = (long) ASCII_WORD.get(input, at);
-        return ((bytes & (0x80 * ONES)) | zeroBytes(bytes & (0xe0 * ONES))) == 0;
+        if (zeroBytes(bytes & (0xe0 * ONES)) != 0) {
+            return -1;
+        }
+        if ((bytes & (0x80 * ONES)) == 0) {
+            return Long.BYTES;
+        }
+        // UTF-8 continuation bytes start with 10 and add no column, even
+        // when the leading byte belongs to the preceding word.
+        long continuations = bytes & ~(bytes << 1) & (0x80 * ONES);
+        return Long.BYTES - Long.bitCount(continuations);
     }
 
     static long specialBytes(byte[] input, int at) {
@@ -544,8 +554,9 @@ public abstract class JsonCursor {
                 checkDepth(ancestors + levels);
                 position++;
                 int close = value == '{' ? '}' : ']';
-                boolean complete = value == '[' && skipLiteralArray();
-                if (!complete && !take(close)) {
+                int count = value == '[' ? skipLiteralPrefix() : 0;
+                // After a comma, a closing bracket cannot denote an empty array.
+                if (count >= 0 && (count != 0 || !take(close))) {
                     if (closing == null) {
                         closing = new byte[limits.maxDepth()];
                         if (limits.maxArrayItems() != Integer.MAX_VALUE) {
@@ -554,7 +565,7 @@ public abstract class JsonCursor {
                     }
                     closing[levels] = (byte) close;
                     if (skippedItems != null) {
-                        skippedItems[levels] = 0;
+                        skippedItems[levels] = count;
                     }
                     prepareMember(close, levels);
                     levels++;
@@ -588,33 +599,36 @@ public abstract class JsonCursor {
         }
     }
 
-    // Check compact boolean and null arrays without building a container stack.
-    // Commit only at the closing bracket. The general loop handles short windows,
-    // mixed values, whitespace, limit failures and exact syntax diagnostics.
-    private boolean skipLiteralArray() {
+    // A negative result means the closing bracket was consumed. Otherwise
+    // resume at the next item and keep the number of items already checked.
+    private int skipLiteralPrefix() {
         int p = position;
         int count = 0;
-        while (p <= end - Long.BYTES && count++ < limits.maxArrayItems()) {
-            long word = (long) ASCII_WORD.get(source, p);
+        while (p <= end - Long.BYTES && count < limits.maxArrayItems()) {
             // Little-endian prefixes for true, null and false.
+            long word = (long) ASCII_WORD.get(source, p);
             int prefix = (int) word;
+            int length;
             if (prefix == 0x65757274 || prefix == 0x6c6c756e) {
-                p += 4;
+                length = 4;
             } else if (prefix == 0x736c6166 && source[p + 4] == 'e') {
-                p += 5;
+                length = 5;
             } else {
-                return false;
+                break;
             }
-            int delimiter = source[p++];
+            int delimiter = source[p + length];
             if (delimiter == ']') {
-                position = p;
-                return true;
+                position = p + length + 1;
+                return -1;
             }
             if (delimiter != ',') {
-                return false;
+                break;
             }
+            count++;
+            p += length + 1;
         }
-        return false;
+        position = p;
+        return count;
     }
 
     private void prepareMember(int close, int level) {
