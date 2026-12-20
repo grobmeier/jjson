@@ -447,25 +447,33 @@ public abstract class JsonCursor {
      * @return true if this method consumed the name and colon
      */
     protected final boolean skipUnmatchedName(long word) {
-        if ((byte) word != '"' || !skipShortAscii(position + 1)) {
+        if ((byte) word != '"') {
             return false;
         }
-        expect(':');
+        int stop = shortStringEnd(position + 1);
+        if (stop < 0) {
+            return false;
+        }
+        if (stop < end && source[stop] == ':') {
+            position = stop + 1;
+        } else {
+            position = stop;
+            expect(':');
+        }
         return true;
     }
 
     // Only the first special byte matters. An escape or a non-ASCII byte
     // needs the normal scanner. Leave the cursor unchanged on fallback.
-    private boolean skipShortAscii(int start) {
+    private int shortStringEnd(int start) {
         if (start > end - Long.BYTES) {
-            return false;
+            return -1;
         }
         int length = Long.numberOfTrailingZeros(specialBytes(source, start)) / Byte.SIZE;
         if (length >= Long.BYTES || length > limits.maxStringLength() || source[start + length] != '"') {
-            return false;
+            return -1;
         }
-        position = start + length + 1;
-        return true;
+        return start + length + 1;
     }
 
     protected final boolean scanString() {
@@ -496,8 +504,11 @@ public abstract class JsonCursor {
 
     private void skipString() {
         expect('"');
-        if (!skipShortAscii(position)) {
+        int stop = shortStringEnd(position);
+        if (stop < 0) {
             scanQuoted(limits.maxStringLength(), false);
+        } else {
+            position = stop;
         }
     }
 
