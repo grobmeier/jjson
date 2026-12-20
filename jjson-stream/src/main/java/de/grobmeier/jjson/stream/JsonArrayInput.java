@@ -37,6 +37,7 @@ final class JsonArrayInput {
     private final int maxItemBytes;
     private byte[] item;
     private boolean eof;
+    private int previousSize;
     private int next;
     private int available;
     private long offset;
@@ -53,6 +54,7 @@ final class JsonArrayInput {
 
     void reset() {
         input = null;
+        previousSize = 0;
         next = available = 0;
         offset = 0;
         line = column = 1;
@@ -118,6 +120,12 @@ final class JsonArrayInput {
     }
 
     private <T> T readValue(JsonCursor cursor, Supplier<T> readItem, int index) throws IOException {
+        // A shorter tail is a hint only. Refill before constructing values only
+        // if the current container cannot finish in the remaining bytes.
+        int left = available - next;
+        if (left < previousSize && next > 0 && available == BUFFER_SIZE && splitContainer()) {
+            refill(left);
+        }
         // Try the existing bytes without changing the stream position. A number can end
         // at any digit, so only accept a result when its delimiter is already visible.
         while (available - next >= 2) {
@@ -127,6 +135,7 @@ final class JsonArrayInput {
                 T value = readItem.get();
                 int end = cursor.itemEnd();
                 if (end < available && (buffer[end] == ',' || buffer[end] == ']' || space(buffer[end]))) {
+                    previousSize = end - next;
                     advanceTo(end);
                     return value;
                 }
@@ -134,7 +143,7 @@ final class JsonArrayInput {
                 if (incomplete == NEED_BYTES) {
                     // Preserve a split item's prefix and retry once. After compaction
                     // next is zero, so a second split always uses the bounded framer.
-                    if (next > 0 && available == BUFFER_SIZE && available - next < maxItemBytes
+                    if (next > 0 && available == buffer.length && available - next < maxItemBytes
                             && refill(available - next)) {
                         continue;
                     }
@@ -147,21 +156,47 @@ final class JsonArrayInput {
         return readFramed(cursor, readItem, index);
     }
 
+    // Stop at any outer closing bracket, even a mismatched one. Leave syntax
+    // and diagnostics to the reader before asking the stream for more data.
+    private boolean splitContainer() {
+        if (buffer[next] != '{' && buffer[next] != '[') {
+            return false;
+        }
+        int depth = 1;
+        boolean quoted = false;
+        for (int p = next + 1; p < available; p++) {
+            int ch = buffer[p];
+            if (ch == '"') {
+                quoted = !quoted;
+            } else if (quoted) {
+                if (ch == '\\') {
+                    p++;
+                }
+            } else if (ch == '[' || ch == '{') {
+                depth++;
+            } else if ((ch == ']' || ch == '}') && --depth == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void advanceTo(int end) {
         while (next < end) {
-            int start = next;
+            int p = next;
             int width = 0;
-            while (next <= end - Long.BYTES) {
-                int columns = JsonCursor.columns(buffer, next);
+            while (p <= end - Long.BYTES) {
+                int columns = JsonCursor.columns(buffer, p);
                 if (columns < 0) {
                     break;
                 }
                 width += columns;
-                next += Long.BYTES;
+                p += Long.BYTES;
             }
-            if (next != start) {
-                offset += next - start;
+            if (p != next) {
+                offset += p - next;
                 column += width;
+                next = p;
                 afterCR = false;
             }
             if (next < end) {
@@ -255,10 +290,12 @@ final class JsonArrayInput {
     }
 
     private boolean refill(int keep) throws IOException {
-        if (keep > 0) {
-            System.arraycopy(buffer, next, buffer, 0, keep);
-        } else if (buffer.length < BUFFER_SIZE && offset >= buffer.length) {
+        byte[] previous = buffer;
+        if (buffer.length < BUFFER_SIZE && (keep != 0 || offset >= buffer.length)) {
             buffer = new byte[BUFFER_SIZE];
+        }
+        if (keep != 0) {
+            System.arraycopy(previous, next, buffer, 0, keep);
         }
         next = 0;
         available = keep;
