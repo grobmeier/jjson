@@ -356,6 +356,43 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void preservesScaleAndCarriesAcrossDecimalWordBoundaries() {
+        for (String digits : new String[] {"9".repeat(18), "9223372036854775807", "9223372036854775808",
+                "18446744073709551615", "18446744073709551616", "18446744073709551617",
+                "79228162514264337593543950336", "9".repeat(38), "1" + "0".repeat(38)}) {
+            for (int dot = 1; dot <= digits.length(); dot++) {
+                String coefficient = dot == digits.length() ? digits : digits.substring(0, dot) + "." + digits.substring(dot);
+                for (String exponent : new String[] {"", "e+09", "E-999999999", "e0000000001"}) {
+                    for (String sign : new String[] {"", "-"}) {
+                        String token = sign + coefficient + exponent;
+                        var cursor = new Cursor(token);
+                        assertEquals(token, new BigDecimal(token), cursor.readDecimal());
+                        cursor.finish();
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void wideDecimalsStayIndependentAcrossMagnitudeReuse() {
+        String[] tokens = {"-99999999999999999999999999999999999.900", "18446744073709551616e-3",
+                "1234567890123456789.0123400e-12", "0.0000000000000000000000000000000000100", "-0.00E+9"};
+        var cursor = new Cursor(String.join(",", tokens));
+        BigDecimal[] values = new BigDecimal[tokens.length];
+        for (int i = 0; i < tokens.length; i++) {
+            if (i > 0) {
+                cursor.expect(',');
+            }
+            values[i] = cursor.readDecimal();
+        }
+        cursor.finish();
+        for (int i = 0; i < tokens.length; i++) {
+            assertEquals(tokens[i], new BigDecimal(tokens[i]), values[i]);
+        }
+    }
+
+    @Test
     public void preservesDecimalScaleAcrossBufferGrowthAndReuse() {
         String[] tokens = {"1e-2", "9".repeat(64), "-" + "8".repeat(70) + ".000e+12",
                 "-0.00E+3", "7e2147483647", "1e-2147483647", "0.00100"};
