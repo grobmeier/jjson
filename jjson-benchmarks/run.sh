@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 classpath='target/classes:target/dependency/*'
 if [[ ${1:-} == --check ]]; then
     java -cp "$classpath" benchmark.Readers
+    java -cp "$classpath" benchmark.ComponentArrays
     java -cp "$classpath" benchmark.Validation
     java -cp "$classpath" benchmark.Numbers
     exec java -cp "$classpath" benchmark.ProductArrays

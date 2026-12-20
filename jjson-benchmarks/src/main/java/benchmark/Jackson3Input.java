@@ -16,6 +16,7 @@
 package benchmark;
 
 import java.io.IOException;
+import java.io.InputStream;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.json.JsonFactory;
@@ -27,6 +28,12 @@ final class Jackson3Input extends CycloneDxInput {
     @Override
     void start(byte[] bytes) {
         parser = FACTORY.createParser(bytes);
+        parser.nextToken();
+    }
+
+    @Override
+    void start(InputStream input) throws IOException {
+        parser = FACTORY.createParser(input);
         parser.nextToken();
     }
 
