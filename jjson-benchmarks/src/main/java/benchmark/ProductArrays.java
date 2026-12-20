@@ -40,7 +40,7 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.infra.Blackhole;
 
-/** Compare immutable product lists from preloaded UTF-8 arrays. */
+/** Compare product lists and callbacks from preloaded UTF-8 arrays. */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
@@ -48,7 +48,8 @@ public class ProductArrays {
     private static final JsonFactory FACTORY = new JsonFactory();
 
     public enum Workload {
-        SINGLE(1), ASCII(1000), UNICODE(1000), ESCAPED(1000), DECIMAL(1000), WIDE(1000), LARGE(100_000);
+        SINGLE(1), ASCII(1000), UNICODE(1000), ESCAPED(1000), DECIMAL(1000), MIXED(1000),
+        WIDE(1000), LARGE(100_000);
 
         final int count;
 
@@ -60,6 +61,7 @@ public class ProductArrays {
     @Param
     public Workload workload;
 
+    private final DslProducts dsl = new DslProducts();
     private byte[] bytes;
 
     @Setup
@@ -72,7 +74,13 @@ public class ProductArrays {
         };
         String encoded = workload == Workload.ESCAPED
                 ? "Caf\\u00e9 \\u6771\\u4eac \\ud83c\\udf4e " : prefix;
-        String price = workload == Workload.DECIMAL ? "1234567890123456789.0123400e-12" : "9.99";
+        String[] prices = switch (workload) {
+            case DECIMAL -> new String[] {"1234567890123456789.0123400e-12"};
+            case MIXED -> new String[] {"9.99", "-0.000", "1.20E+5", "-3.14159265e-8",
+                    "99999999999999999.9", "9223372036854775808", "0.000000000000000123400",
+                    "-1234567890123456789.0123400e-12"};
+            default -> new String[] {"9.99"};
+        };
         var extras = new StringBuilder();
         if (workload == Workload.WIDE) {
             for (int i = 0; i < 32; i++) {
@@ -80,6 +88,7 @@ public class ProductArrays {
             }
         }
         for (long id = 1; id <= workload.count; id++) {
+            String price = prices[(int) ((id - 1) % prices.length)];
             expected.add(new Product(id, prefix + id, new BigDecimal(price)));
             input.add("{\"id\":" + id + ",\"name\":\"" + encoded + id
                     + "\",\"price\":" + price + extras + "}");
@@ -96,7 +105,17 @@ public class ProductArrays {
         streamed.clear();
         jacksonStream(new ByteArrayInputStream(bytes), streamed::add);
         if (!expected.equals(streamed)) {
-            throw new IllegalStateException("Jackson stream mismatch for " + workload);
+            throw new IllegalStateException("Jackson 2 stream mismatch for " + workload);
+        }
+        streamed.clear();
+        Jackson3Products.read(new ByteArrayInputStream(bytes), streamed::add);
+        if (!expected.equals(streamed)) {
+            throw new IllegalStateException("Jackson 3 stream mismatch for " + workload);
+        }
+        streamed.clear();
+        dsl.read(new ByteArrayInputStream(bytes), streamed::add);
+        if (!expected.equals(streamed)) {
+            throw new IllegalStateException("DSL-JSON stream mismatch for " + workload);
         }
     }
 
@@ -126,6 +145,16 @@ public class ProductArrays {
     @Benchmark
     public void streamJackson(Blackhole results) throws IOException {
         jacksonStream(new ByteArrayInputStream(bytes), results::consume);
+    }
+
+    @Benchmark
+    public void streamJackson3(Blackhole results) throws IOException {
+        Jackson3Products.read(new ByteArrayInputStream(bytes), results::consume);
+    }
+
+    @Benchmark
+    public void streamDslJson(Blackhole results) throws IOException {
+        dsl.read(new ByteArrayInputStream(bytes), results::consume);
     }
 
     static void jacksonStream(InputStream input, Consumer<Product> sink) throws IOException {
