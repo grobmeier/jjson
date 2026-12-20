@@ -81,7 +81,18 @@ bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p 
 | `SPACED` | 1,000 | The ASCII fields with spaces before and after each colon |
 | `WIDE` | 1,000 | 32 additional fields per product, each with the value `[true,null]` |
 | `WIDE_VARIED` | 1,000 | 32 additional fields per product with booleans, nulls, numbers, escaped UTF-8 strings, objects and arrays |
+| `WIDE_STRINGS` | 1,000 | 32 extra ASCII strings with short names, long text and JSON escapes |
+| `WIDE_UTF8` | 1,000 | 32 extra strings with two-, three- and four-byte UTF-8 characters and escapes |
+| `WIDE_ARRAYS` | 1,000 | 32 extra arrays with mixed scalars and nested containers |
 | `LARGE` | 100,000 | The same shape as `ASCII` |
+
+The last three wide workloads use the same extra keys as `WIDE_VARIED`.
+Only the values change. Compare readers within a row because document
+sizes differ. To measure how each reader skips these fields, run this command.
+
+```bash
+bash jjson-benchmarks/run.sh 'ProductArrays.stream(Jjson|Jackson3|DslJson)$' -p workload=WIDE,WIDE_VARIED,WIDE_STRINGS,WIDE_UTF8,WIDE_ARRAYS
+```
 
 To compare allocation and time for fresh and reused readers, run this command.
 
