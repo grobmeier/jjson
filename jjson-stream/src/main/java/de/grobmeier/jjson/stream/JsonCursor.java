@@ -721,30 +721,36 @@ public abstract class JsonCursor {
         }
     }
 
+    // Validate the same grammar for selected and skipped values. Report the first missing digit.
     private void number() {
-        takeRaw('-');
-        if (!takeRaw('0')) {
-            digits();
+        int p = position;
+        if (p < end && source[p] == '-') {
+            p++;
         }
-        if (takeRaw('.')) {
-            digits();
+        p = p < end && source[p] == '0' ? p + 1 : digits(p);
+        if (p < end && source[p] == '.') {
+            p = digits(p + 1);
         }
-        if (takeRaw('e') || takeRaw('E')) {
-            if (!takeRaw('+')) {
-                takeRaw('-');
+        if (p < end && (source[p] == 'e' || source[p] == 'E')) {
+            p++;
+            if (p < end && (source[p] == '+' || source[p] == '-')) {
+                p++;
             }
-            digits();
+            p = digits(p);
         }
+        position = p;
     }
 
-    private void digits() {
-        int start = position;
-        while (peek() >= '0' && peek() <= '9') {
-            position++;
+    private int digits(int p) {
+        int start = p;
+        while (p < end && source[p] >= '0' && source[p] <= '9') {
+            p++;
         }
-        if (start == position) {
+        if (p == start) {
+            position = p;
             throw error("Expected a JSON digit");
         }
+        return p;
     }
 
     private int literalLength(int p) {

@@ -332,6 +332,30 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void selectedAndSkippedNumbersStopAtTheSameByte() {
+        for (String token : new String[] {"-", "1.", "-0.", "1e", "0e+", "1.25E-", "-9.0e+"}) {
+            for (String suffix : new String[] {"", ",", "x", " "}) {
+                var selected = new Cursor(token + suffix);
+                var skipped = new Cursor(token + suffix);
+                var error = assertThrows(JsonReadException.class, selected::readDecimal);
+                var ignored = assertThrows(JsonReadException.class, () -> skipped.skipValue(0));
+                assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+                assertEquals(token.length(), error.getByteOffset());
+                assertEquals(error.getMessage(), ignored.getMessage());
+            }
+        }
+        for (String token : new String[] {"01", "-01.2", "0.5.0", "1e2e3", "12+3"}) {
+            var selected = new Cursor(token);
+            var skipped = new Cursor(token);
+            selected.readDecimal();
+            skipped.skipValue(0);
+            var error = assertThrows(JsonReadException.class, selected::finish);
+            var ignored = assertThrows(JsonReadException.class, skipped::finish);
+            assertEquals(error.getMessage(), ignored.getMessage());
+        }
+    }
+
+    @Test
     public void preservesDecimalScaleAcrossBufferGrowthAndReuse() {
         String[] tokens = {"1e-2", "9".repeat(64), "-" + "8".repeat(70) + ".000e+12",
                 "-0.00E+3", "7e2147483647", "1e-2147483647", "0.00100"};
