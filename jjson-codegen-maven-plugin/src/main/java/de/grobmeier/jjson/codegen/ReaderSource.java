@@ -401,7 +401,23 @@ final class ReaderSource {
                 public static void forEach(java.io.InputStream input, de.grobmeier.jjson.stream.JsonReadLimits limits,
                         int maxItemBytes, java.util.function.Consumer<? super %1$s> consumer) throws java.io.IOException {
                     var reader = new %2$s(new byte[0], limits);
-                    reader.streamArray(input, maxItemBytes, %3$b, %4$d, %5$d, () -> reader.rootArrayElement(0), consumer);
+                    reader.streamArray(input, maxItemBytes, %3$b, %4$d, %5$d, reader.rootItemReader(), consumer);
+                }
+
+                /** Reuse bounded buffers for independent documents with the default limits. */
+                public static de.grobmeier.jjson.stream.JsonArraySession<%1$s> newSession() {
+                    return newSession(de.grobmeier.jjson.stream.JsonReadLimits.DEFAULT, 8 * 1024 * 1024);
+                }
+
+                /** Fix the limits for this session. Only one read can be active at a time. */
+                public static de.grobmeier.jjson.stream.JsonArraySession<%1$s> newSession(
+                        de.grobmeier.jjson.stream.JsonReadLimits limits, int maxItemBytes) {
+                    var reader = new %2$s(new byte[0], limits);
+                    return reader.arraySession(maxItemBytes, %3$b, %4$d, %5$d, reader.rootItemReader());
+                }
+
+                private java.util.function.Supplier<%1$s> rootItemReader() {
+                    return () -> rootArrayElement(0);
                 }
 
                 private %1$s rootArrayElement(int depth) {

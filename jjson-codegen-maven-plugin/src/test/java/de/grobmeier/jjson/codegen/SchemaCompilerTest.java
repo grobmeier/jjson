@@ -51,6 +51,7 @@ public class SchemaCompilerTest {
                 """);
         String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
         assertEquals(source, ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        assertFalse(source.contains("newSession("));
         compile(source);
     }
 
