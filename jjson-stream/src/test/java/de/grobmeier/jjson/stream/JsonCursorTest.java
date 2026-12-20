@@ -135,6 +135,45 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void skipsLiteralArraysWithinTheCurrentWindowAndLimits() {
+        for (String array : new String[] {"[]", "[false]", "[null,true,false]", "[true, null]",
+                "[false,0,{}]", "[true,[false,null]]"}) {
+            byte[] source = (array + ",12345678").getBytes(StandardCharsets.UTF_8);
+            for (int end = array.length(); end <= source.length; end++) {
+                var cursor = new Cursor("");
+                cursor.useItem(source, 0, end, false);
+                cursor.skipValue(0);
+                assertEquals(array.length(), cursor.itemEnd());
+            }
+        }
+        byte[] source = "[false,null,true],12345678".getBytes(StandardCharsets.UTF_8);
+        var exact = new JsonCursor(source, new JsonReadLimits(1, 0, 3)) {};
+        exact.skipValue(0);
+        exact.expect(',');
+        for (int limit = 0; limit < 3; limit++) {
+            var cursor = new JsonCursor(source, new JsonReadLimits(1, 0, limit)) {};
+            var error = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+            assertEquals(JsonReadException.Code.MAX_ITEMS, error.getCode());
+            assertEquals("/" + limit, error.getPointer());
+        }
+        var nested = new JsonCursor(source, new JsonReadLimits(1, 0, 3)) {};
+        assertEquals(JsonReadException.Code.DEPTH,
+                assertThrows(JsonReadException.class, () -> nested.skipValue(1)).getCode());
+    }
+
+    @Test
+    public void reportsTheFirstWrongByteInsideSkippedLiteralArrays() {
+        for (String value : new String[] {"truX", "falsX", "nulX", "trueX", "nullX"}) {
+            String input = "[true," + value + "],12345678";
+            var cursor = new Cursor(input);
+            var error = assertThrows(JsonReadException.class, () -> cursor.skipValue(0));
+            assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+            assertEquals(input.indexOf('X'), error.getByteOffset());
+            assertEquals("/1", error.getPointer());
+        }
+    }
+
+    @Test
     public void locatesEveryMissingOrIncorrectLiteralByte() {
         for (String word : new String[] {"true", "false", "null"}) {
             for (int i = 1; i < word.length(); i++) {
