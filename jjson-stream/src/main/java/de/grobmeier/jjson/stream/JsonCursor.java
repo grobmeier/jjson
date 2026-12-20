@@ -52,8 +52,8 @@ public abstract class JsonCursor {
     private int end;
     private boolean partial;
     private final JsonReadLimits limits;
-    private final byte[] closing;
-    private final int[] skippedItems;
+    private byte[] closing;
+    private int[] skippedItems;
     private int position;
     private int textStart;
     private int textEnd;
@@ -69,8 +69,6 @@ public abstract class JsonCursor {
         this.source = Objects.requireNonNull(source, "source");
         end = source.length;
         this.limits = Objects.requireNonNull(limits, "limits");
-        closing = new byte[limits.maxDepth()];
-        skippedItems = limits.maxArrayItems() == Integer.MAX_VALUE ? null : new int[limits.maxDepth()];
     }
 
     /** Drive the generated item reader with one bounded UTF-8 value at a time. */
@@ -536,6 +534,12 @@ public abstract class JsonCursor {
                 position++;
                 int close = value == '{' ? '}' : ']';
                 if (!take(close)) {
+                    if (closing == null) {
+                        closing = new byte[limits.maxDepth()];
+                        if (limits.maxArrayItems() != Integer.MAX_VALUE) {
+                            skippedItems = new int[limits.maxDepth()];
+                        }
+                    }
                     closing[levels] = (byte) close;
                     if (skippedItems != null) {
                         skippedItems[levels] = 0;
@@ -608,11 +612,14 @@ public abstract class JsonCursor {
     }
 
     private void literal(String word) {
-        for (int i = 0; i < word.length(); i++) {
-            if (!takeRaw(word.charAt(i))) {
+        // The caller already matched the first byte.
+        for (int i = 1; i < word.length(); i++) {
+            if (position + i == end || source[position + i] != word.charAt(i)) {
+                position += i;
                 throw error("Invalid JSON literal");
             }
         }
+        position += word.length();
     }
 
     protected final void expect(int ch) {
