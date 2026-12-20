@@ -196,6 +196,58 @@ public class StreamingTest {
     }
 
     @Test
+    public void deliversBufferedContainersBeforeTheNextRead() {
+        String first = "{\"address\":null,\"skip\":\"" + "x".repeat(128) + "\"}";
+        String last = "{\"skip\":[{\"text\":\"}]\\\"{\"}],\"address\":null}";
+        String items = first + "," + last + ",";
+        byte[] data = bytes("[" + " ".repeat(256 + 8192 - 1 - items.length()) + items);
+        var failure = new IOException("end of supplied bytes");
+        var input = new InputStream() {
+            private final ByteArrayInputStream source = new ByteArrayInputStream(data);
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                int count = source.read(b, off, len);
+                if (count < 0) {
+                    throw failure;
+                }
+                return count;
+            }
+
+            @Override
+            public int read() {
+                throw new AssertionError("Unexpected single-byte read");
+            }
+        };
+        var contacts = new ArrayList<ContactsReader.Contact>();
+        assertSame(failure, assertThrows(IOException.class, () -> ContactsReader.forEach(input, contacts::add)));
+        assertEquals(ContactsReader.read(bytes("[" + first + "," + last + "]")), contacts);
+    }
+
+    @Test
+    public void splitContainersKeepEscapesAndErrorLocationsAcrossRefills() throws IOException {
+        String first = "{\"address\":null,\"skip\":\"" + "x".repeat(128) + "\"}";
+        String item = "{\"skip\":[{\"text\":\"🍎}\\\\\\\"[\"}],\"address\":{\"city\":\"Bonn\"}}";
+        for (int end : new int[] {256, 256 + 8192}) {
+            for (int split = 1; split <= bytes(item).length; split++) {
+                String prefix = "[" + " ".repeat(end - first.length() - 2 - split) + first + ",";
+                String text = prefix + item + "]";
+                var contacts = new ArrayList<ContactsReader.Contact>();
+                ContactsReader.forEach(chunks(text, 8192), contacts::add);
+                assertEquals(ContactsReader.read(bytes(text)), contacts);
+
+                String invalid = prefix + item.replace("Bonn", "\\q") + "]";
+                var expected = assertThrows(JsonReadException.class, () -> ContactsReader.read(bytes(invalid)));
+                var delivered = new ArrayList<ContactsReader.Contact>();
+                var error = assertThrows(JsonReadException.class, () ->
+                        ContactsReader.forEach(chunks(invalid, 8192), delivered::add));
+                compare(expected, error);
+                assertEquals(1, delivered.size());
+            }
+        }
+    }
+
+    @Test
     public void retriesSplitObjectsOnceAndKeepsTheOriginalLocation() throws IOException {
         String item = "{\"skip\":[false,null,true],\"address\":{\"city\":\"Å🍎\\nKyoto\"}}";
         int size = bytes(item).length;
