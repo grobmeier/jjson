@@ -19,6 +19,12 @@
     <dependencies>
         <dependency>
             <groupId>de.grobmeier.json</groupId>
+            <artifactId>jjson-processor</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>de.grobmeier.json</groupId>
             <artifactId>jjson-stream</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -70,6 +76,14 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>component</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/component.json</schema>
+                            <readerClass>ComponentSchemaReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>component-array</id>
                         <goals><goal>generate</goal></goals>
                         <configuration>
@@ -107,6 +121,11 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
                     <annotationProcessorPaths>
+                        <path>
+                            <groupId>de.grobmeier.json</groupId>
+                            <artifactId>jjson-processor</artifactId>
+                            <version>${project.version}</version>
+                        </path>
                         <path>
                             <groupId>org.openjdk.jmh</groupId>
                             <artifactId>jmh-generator-annprocess</artifactId>

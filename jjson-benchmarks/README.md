@@ -33,6 +33,21 @@ The check compares the generated and handwritten records for every input.
 It verifies SHA-256 digests and the expected graph totals. Each JMH fork
 performs the same checks before timing. A mismatch stops the run.
 
+## Record and schema readers
+
+Run this comparison after the benchmark build. It needs no external files.
+
+```bash
+bash jjson-benchmarks/run.sh 'benchmark.RecordReaders.*'
+```
+
+Each operation reads the same preloaded UTF-8 object and returns one record.
+Both readers extract `bom-ref`, `name` and `version` and skip a nested licence array.
+The `record` method returns an [application record](src/main/java/benchmark/Component.java).
+The `schema` method returns a record generated from [the matching schema](src/main/schema/component.json).
+The setup checks all three values before timing. The benchmark reports nanoseconds
+and allocated bytes per object. It excludes compilation and file I/O.
+
 ## Product arrays
 
 Run the array comparison after the Maven build. It needs no external files.
