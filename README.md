@@ -182,6 +182,10 @@ XML report. Maven checks both reports during `package` before GPG signs
 them during `verify`. Each report has a detached `.asc` signature.
 The parent and the Maven BOM publish POMs only.
 
+Run `bash scripts/check-release.sh` to test both deployment profiles locally.
+The check uses a disposable GPG key and a temporary Maven repository.
+It verifies the signatures on all six installed reports without uploading files.
+
 Use `scripts/release.sh publish-checkout` only to retry deployment from
 a verified `target/checkout` after confirming the original upload failed.
 Use `scripts/release.sh clean` to remove local Maven release metadata.
