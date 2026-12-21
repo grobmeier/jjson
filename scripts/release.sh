@@ -52,21 +52,22 @@ esac
 if [[ $action == clean ]]; then
   exec mvn -B release:clean
 fi
+# Both deployment paths must include the verified SBOMs and exclude the benchmark module.
+deploy_profiles='sonatype-oss-release,sbom-verifier,!benchmarks'
 if [[ $action == publish-checkout ]]; then
   [[ -f target/checkout/pom.xml ]] || die "Missing release checkout at target/checkout."
   check_signing
   cd target/checkout
-  exec mvn -B -Psonatype-oss-release deploy
+  exec mvn -B "-P$deploy_profiles" clean deploy
 fi
 
 check_signing
 if [[ $action == prepare || $action == release ]]; then
   # Include the optional module so its parent reference advances with the reactor.
-  mvn -B -Pbenchmarks release:prepare -DautoVersionSubmodules=true \
+  mvn -B -Pbenchmarks,sbom-verifier release:prepare -DautoVersionSubmodules=true \
     -DreleaseVersion="$version" -DdevelopmentVersion="$next" -Dtag="parent-$version"
   if [[ $action == prepare ]]; then
     exit 0
   fi
 fi
-# Preparation records active profiles. Exclude benchmarks from the deploy reactor.
-exec mvn -B release:perform '-DreleaseProfiles=!benchmarks'
+exec mvn -B release:perform "-DreleaseProfiles=$deploy_profiles"

@@ -163,17 +163,28 @@ signing key. Configure the `central` server in Maven settings. Supply
 credentials through your credential manager. Run the package and
 compatibility checks before preparing the release.
 
-Run `scripts/release.sh help` to see the commands. The helper takes one
-version for the whole reactor. For example, `scripts/release.sh prepare 13.0.0`
-commits the release POMs, creates and pushes `parent-13.0.0`, and advances
-development to `13.0.1-SNAPSHOT`. Preparation updates the benchmark parent
-reference along with the other modules.
+Check that [KEYS](KEYS) contains the public key for the release.
+Run `scripts/release.sh help` to see the commands. Use one version for
+the whole reactor. Replace `X.Y.Z` with that version.
+
+Run `scripts/release.sh prepare X.Y.Z` to verify the build, commit the POMs
+and push the `parent-X.Y.Z` tag. Preparation updates the benchmark parent
+reference and advances development to the next patch snapshot.
 
 **Publication is automatic on deployment.** After preparation, run
 `scripts/release.sh perform` to build the tag and publish the parent,
 BOM, Core, Stream and Maven plugin to Maven Central. The deploy build
-excludes benchmarks. The combined command `scripts/release.sh release 13.0.0`
+excludes benchmarks. The combined command `scripts/release.sh release X.Y.Z`
 runs both steps.
+
+Core, Stream and the plugin each publish a CycloneDX JSON report and an
+XML report. Maven checks both reports during `package` before GPG signs
+them during `verify`. Each report has a detached `.asc` signature.
+The parent and the Maven BOM publish POMs only.
+
+Run `bash scripts/check-release.sh` to test both deployment profiles locally.
+The check uses a disposable GPG key and a temporary Maven repository.
+It verifies the signatures on all six installed reports without uploading files.
 
 Use `scripts/release.sh publish-checkout` only to retry deployment from
 a verified `target/checkout` after confirming the original upload failed.

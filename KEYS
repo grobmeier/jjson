@@ -1,26 +1,34 @@
-This file contains the PGP&GPG keys of the jjson developers.
-Please don't use them for email unless you have to. Their main
-purpose is code signing.
+JJSON release signing keys
 
-Users: pgp < KEYS
-Developers: 
-        (pgpk -ll <your name> && pgpk -xa <your name>) >> this file.
-      or
-        (gpg --fingerprint --list-sigs <your name>
-             && gpg --armor --export <your name>) >> this file.
+Import the public keys with `gpg --import KEYS`.
+Verify a download with `gpg --verify <file>.asc <file>`.
+Check the signing fingerprint against an independent source.
 
-Developers: please ensure that your key is also available via the
-PGP keyservers:
-         gpg --keyserver hkp://pool.sks-keyservers.net --send-keys KEYID
+Christian Grobmeier
+Signing fingerprint for JJSON 13.0.0
+FD18 F685 BB82 491C 1930  5949 C264 130F A5CC 90DB
 
+-----BEGIN PGP PUBLIC KEY BLOCK-----
 
+mQENBFIQzrcBCAC40HFMNJCFOzxHvyQUC9zutFjPCI9cJkahVat/YJEPnM+tWeUT
+6sLbaFNgf3PfJSwcYSZi9m0+UZEHu9NHbIynIOdOIBuQ6vlvToI2Z0M7CkQND4ka
+p0OoYIBm+pcqZM2fTY4Ama0bneWduroxWGdjGVM8tfwhlAm7y/r0Fc4CHR3sa/Ez
+Q/xuxR7+fiUJvgCaI1Ds6oHHCoIvOIoWz+PWKpX/kXLqKvXOiUXekqBFlxFFDkZQ
+No1qdaEGM/tZgSGee6ZpNJ5bxrhZWoY4WPDLyZRt1KDNYTOgxMun7Nw6sVLyCc2P
++oJJyxGWz3zjeDUR5Oe16egS7V65gyr61AdzABEBAAG0JUNocmlzdGlhbiBHcm9i
+bWVpZXIgPGNnQGdyb2JtZWllci5kZT6JAVgEEwECAEICGyMGCwkIBwMCBhUIAgkK
+CwQWAgMBAh4BAheAAhkBFiEE/Rj2hbuCSRwZMFlJwmQTD6XMkNsFAlvi0bwFCSAA
+S6UACgkQwmQTD6XMkNsm1QgAh2wQzqAZ9Dy8NKmkShtryluMF4tb5bTWiyT26T4y
+WEiqRFB4aZ8aclN6ZFH5VJ4Tjih4yt7T+WqLcW0gDxRszCoE7Uya/VMUaH3mC8Ku
+cK657pYmYn5wwgZy3aEzHq4wWJcsq+djkWxPbc1wUT57twZ7eiqlzdCHoklZ0s9k
+iE2jdBY5lbWO+flMwNGBJY/2KisL4w0VoisF5dmN2OIG4zjncIeCNqww7z+Ks/5o
+5+2Cw/+TL/qGi2iRPoXRR4ajw6u0SI99XA2EDsXOyHNP+j1RvzDP1/4/c4M/XBV6
+/9TJ/d19mrR7KUYJ8/Hy+jPUXMLSHshLYmvsqdngw5el+Q==
+=u1dM
+-----END PGP PUBLIC KEY BLOCK-----
 
-pub   4096R/E4694898 2012-03-17
-  Schl.-Fingerabdruck = 3F9A 17A9 C44D 2967 9539  600D 66E9 6D3A E469 4898
-uid                  Christian Grobmeier (Codesigning) <cg@grobmeier.de>
-sig 3        E4694898 2012-03-17  Christian Grobmeier (Codesigning) <cg@grobmeier.de>
-sub   4096R/71558AF3 2012-03-17
-sig          E4694898 2012-03-17  Christian Grobmeier (Codesigning) <cg@grobmeier.de>
+Historical signing key
+3F9A 17A9 C44D 2967 9539  600D 66E9 6D3A E469 4898
 
 -----BEGIN PGP PUBLIC KEY BLOCK-----
 Version: GnuPG v1.4.11 (Darwin)

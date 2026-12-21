@@ -142,7 +142,8 @@
                     <executions>
                         <execution>
                             <id>check-sbom</id>
-                            <phase>verify</phase>
+                            <!-- Check both reports after makeBom, before GPG attaches detached signatures in verify. -->
+                            <phase>package</phase>
                             <goals><goal>check</goal></goals>
                             <configuration>
                                 <requireSbom>true</requireSbom>
