@@ -46,17 +46,31 @@ def main():
     parent = ElementTree.parse(ROOT / "pom.xml")
     group = parent.findtext("{*}groupId")
     version = parent.findtext("{*}version")
-    for module in parent.findall("{*}modules/{*}module"):
+    modules = parent.findall("{*}modules/{*}module")
+    optional = parent.findall("{*}profiles/{*}profile/{*}modules/{*}module")
+    for module in modules + optional:
         directory = ROOT / module.text
         pom = ElementTree.parse(directory / "pom.xml")
         artifact = pom.findtext("{*}artifactId")
-        release = pom.findtext("{*}version", version)
+        if pom.findtext("{*}parent/{*}version") != version or pom.find("{*}version") is not None:
+            raise SystemExit(f"{artifact} must inherit version {version} from the root POM")
+        if artifact == "jjson-bom":
+            managed = pom.findall("{*}dependencyManagement/{*}dependencies/{*}dependency")
+            entries = [(d.findtext("{*}groupId"), d.findtext("{*}artifactId"),
+                        d.findtext("{*}version")) for d in managed]
+            expected = [(group, name, "${project.version}") for name in ("jjson", "jjson-stream")]
+            if sorted(entries) != expected or pom.findtext("{*}packaging") != "pom":
+                raise SystemExit("The JJSON BOM must manage only the two runtime libraries")
+            print(f"Verified {artifact} {version} dependency management")
+            continue
+        if module in optional:
+            continue
         target = directory / "target"
-        check_sboms(target, (group, artifact, release))
+        check_sboms(target, (group, artifact, version))
         for suffix in ("", "-sources", "-javadoc"):
-            path = target / f"{artifact}-{release}{suffix}.jar"
+            path = target / f"{artifact}-{version}{suffix}.jar"
             check_jar(path, suffix, 52 if artifact == "jjson" else 61)
-        print(f"Verified {artifact} {release} archives and SBOMs")
+        print(f"Verified {artifact} {version} archives and SBOMs")
 
 
 if __name__ == "__main__":
