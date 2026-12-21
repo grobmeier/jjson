@@ -171,9 +171,9 @@ final class JsonArrayInput {
         for (int p = next + 1; p < available; p++) {
             int ch = buffer[p];
             if (ch == '"') {
-                while (++p < available) {
-                    p = JsonCursor.skipPlainBlocks(buffer, p, available);
-                    if (p == available || buffer[p] == '"') {
+                p = JsonCursor.skipPlainBlocks(buffer, p + 1, available);
+                for (; p < available; p++) {
+                    if (buffer[p] == '"') {
                         break;
                     }
                     if (buffer[p] == '\\') {

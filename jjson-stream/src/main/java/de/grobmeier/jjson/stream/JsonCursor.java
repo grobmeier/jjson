@@ -592,20 +592,20 @@ public abstract class JsonCursor {
         throw error("Unterminated string");
     }
 
-    // Without a length limit, skipped strings need validation but no code point count.
+    // Scan the plain prefix once. Validate the rest byte by byte to avoid
+    // overlapping word loads on consecutive UTF-8 characters.
     private void skipUnboundedString() {
         int p = position;
+        while (p <= end - Long.BYTES && specialBytes(source, p) == 0) {
+            p += Long.BYTES;
+        }
         while (p < end) {
-            p = skipPlainBlocks(source, p, end);
-            if (p == end) {
-                break;
-            }
             int value = source[p++];
-            if (value == '"') {
+            if (value < 0) {
+                p = utf8End(value & 0xff, p);
+            } else if (value == '"') {
                 position = p;
                 return;
-            } else if (value < 0) {
-                p = utf8End(value & 0xff, p);
             } else if (value == '\\') {
                 position = p;
                 readEscape();
