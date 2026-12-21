@@ -554,8 +554,7 @@ public abstract class JsonCursor {
                 | zeroBytes(bytes ^ ('"' * ONES)) | zeroBytes(bytes ^ ('\\' * ONES));
     }
 
-    private void skipString() {
-        expect('"');
+    private void skipStringBody() {
         if (limits.maxStringLength() == Integer.MAX_VALUE) {
             skipUnboundedString();
         } else {
@@ -596,16 +595,17 @@ public abstract class JsonCursor {
     // Without a length limit, skipped strings need validation but no code point count.
     private void skipUnboundedString() {
         int p = position;
-        while (p <= end - Long.BYTES && specialBytes(source, p) == 0) {
-            p += Long.BYTES;
-        }
         while (p < end) {
+            p = skipPlainBlocks(source, p, end);
+            if (p == end) {
+                break;
+            }
             int value = source[p++];
-            if (value < 0) {
-                p = utf8End(value & 0xff, p);
-            } else if (value == '"') {
+            if (value == '"') {
                 position = p;
                 return;
+            } else if (value < 0) {
+                p = utf8End(value & 0xff, p);
             } else if (value == '\\') {
                 position = p;
                 readEscape();
@@ -815,7 +815,10 @@ public abstract class JsonCursor {
                 }
             } else {
                 switch (value) {
-                    case '"' -> skipString();
+                    case '"' -> {
+                        position++;
+                        skipStringBody();
+                    }
                     case 't' -> literal("true");
                     case 'f' -> literal("false");
                     case 'n' -> literal("null");
@@ -886,7 +889,13 @@ public abstract class JsonCursor {
 
     private void prepareMember(int close, int level) {
         if (close == '}') {
-            skipString();
+            expect('"');
+            int stop = shortStringEnd(position);
+            if (stop < 0) {
+                skipStringBody();
+            } else {
+                position = stop;
+            }
             expect(':');
         } else if (skippedItems != null && skippedItems[level]++ >= limits.maxArrayItems()) {
             throw tooManyItems();
