@@ -537,6 +537,18 @@ public abstract class JsonCursor {
         return Long.BYTES - Long.bitCount(continuations);
     }
 
+    // Stop at the first special byte or the start of the final partial word.
+    static int skipPlainBlocks(byte[] input, int p, int end) {
+        while (p <= end - Long.BYTES) {
+            long special = specialBytes(input, p);
+            if (special != 0) {
+                return p + Long.numberOfTrailingZeros(special) / Byte.SIZE;
+            }
+            p += Long.BYTES;
+        }
+        return p;
+    }
+
     static long specialBytes(byte[] input, int at) {
         long bytes = (long) LITTLE_ENDIAN_LONG.get(input, at);
         return (bytes & (0x80 * ONES)) | zeroBytes(bytes & (0xe0 * ONES))
