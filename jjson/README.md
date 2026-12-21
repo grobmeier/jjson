@@ -139,12 +139,3 @@ reports it as the cause of `JSONException`.
 
 `JSONDepthLimitException` keeps the serialization identifier from JJSON 0.1.9
 so Java object streams written by that release remain readable.
-
-## Project Status
-
-The Java JSON ecosystem is mature. Jackson, Gson, Moshi, Jakarta JSON-B, and
-Jakarta JSON-P are better choices for most new projects.
-
-JJSON can still be useful for small legacy Java projects, existing users of the
-`de.grobmeier.json:jjson` coordinates, and applications that need a compact JSON
-object model with stable historical behavior.
