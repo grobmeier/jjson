@@ -271,6 +271,23 @@ public class StreamingTest {
     }
 
     @Test
+    public void splitsInsidePlainBlocksAndEscapedQuotesKeepTheNextItem() throws IOException {
+        String first = "{\"address\":null,\"skip\":\"" + "x".repeat(256) + "\"}";
+        var session = ContactsReader.newSession();
+        for (int extra = 0; extra < Long.BYTES; extra++) {
+            String start = "{\"skip\":\"" + "a".repeat(32 + extra);
+            String item = start + "\\\"}][{\\\\🍎\",\"address\":{\"city\":\"Bonn\"}}";
+            for (int split = 0; split <= 12; split++) {
+                int padding = 256 + 8192 - 2 - first.length() - start.length() - split;
+                String text = "[" + " ".repeat(padding) + first + "," + item + ",null]";
+                var values = new ArrayList<ContactsReader.Contact>();
+                session.forEach(chunks(text, 8192), values::add);
+                assertEquals(ContactsReader.read(bytes(text)), values);
+            }
+        }
+    }
+
+    @Test
     public void retriesSplitObjectsOnceAndKeepsTheOriginalLocation() throws IOException {
         String item = "{\"skip\":[false,null,true],\"address\":{\"city\":\"Å🍎\\nKyoto\"}}";
         int size = bytes(item).length;

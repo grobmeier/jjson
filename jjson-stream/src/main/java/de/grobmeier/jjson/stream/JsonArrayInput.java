@@ -163,14 +163,17 @@ final class JsonArrayInput {
             return false;
         }
         int depth = 1;
-        boolean quoted = false;
         for (int p = next + 1; p < available; p++) {
             int ch = buffer[p];
             if (ch == '"') {
-                quoted = !quoted;
-            } else if (quoted) {
-                if (ch == '\\') {
-                    p++;
+                while (++p < available) {
+                    p = JsonCursor.skipPlainBlocks(buffer, p, available);
+                    if (p == available || buffer[p] == '"') {
+                        break;
+                    }
+                    if (buffer[p] == '\\') {
+                        p++;
+                    }
                 }
             } else if (ch == '[' || ch == '{') {
                 depth++;
