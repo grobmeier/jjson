@@ -231,6 +231,33 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void skipsIndentedKeysAndResumesPlainBlocksAfterEscapes() {
+        for (int length : new int[] {0, 1, 7, 8, 9, 32}) {
+            String key = "a".repeat(length);
+            String prefix = "{\r\n        \"" + key + "\" : \"é\\\"🍎" + "x".repeat(32 + length);
+            var cursor = new Cursor(prefix + "\\\\\" , \"k\\u0065y\"\t:\n  \"ok\"}");
+            cursor.skipValue(0);
+            cursor.finish();
+            for (String invalid : new String[] {"\\q\"}", "\t\"}", "\\u006z\"}", ""}) {
+                var error = assertThrows(JsonReadException.class, () -> new Cursor(prefix + invalid).skipValue(0));
+                assertEquals(JsonReadException.Code.SYNTAX, error.getCode());
+                assertEquals(2, error.getLine());
+            }
+
+            String object = "{\"" + key + "\" : 1}";
+            byte[] data = object.getBytes(StandardCharsets.UTF_8);
+            var exact = new JsonCursor(data, new JsonReadLimits(1, length, 1)) {};
+            exact.skipValue(0);
+            exact.finish();
+            if (length > 0) {
+                var limited = new JsonCursor(data, new JsonReadLimits(1, length - 1, 1)) {};
+                assertEquals(JsonReadException.Code.MAX_LENGTH,
+                        assertThrows(JsonReadException.class, () -> limited.skipValue(0)).getCode());
+            }
+        }
+    }
+
+    @Test
     public void skipsScalarArraysWithinTheCurrentWindowAndLimits() {
         for (String array : new String[] {"[]", "[false]", "[null,true,false]", "[true, null]",
                 "[false,0,{}]", "[true,[false,null]]", "[false,  true, null]",
