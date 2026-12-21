@@ -92,7 +92,8 @@ for the complete methodology and measurement intervals.
 
 ## Build
 
-Use Maven 3.9.6 or later. CI tests the reactor and a separate Maven
+Use Maven 3.9.6 or later. Replace any Ant build step with the
+[core Maven build](jjson/README.md#build-the-core). CI tests the reactor and a separate Maven
 consumer on Java 17, 21 and 25. The runtime and plugin target Java 17.
 A separate job builds and tests the core on Java 8.
 

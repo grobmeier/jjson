@@ -18,6 +18,18 @@ artifact targets Java 8. For schema-generated readers on Java 17, see the
 </dependency>
 ```
 
+## Build the core
+
+Use Maven 3.9.6 or later and JDK 8 or later. Run this command from the
+repository root in place of the old Ant build.
+
+```bash
+mvn -B -ntp -pl jjson -Dmaven.javadoc.skip=true clean package
+```
+
+Maven runs the core tests and writes the library to
+`jjson/target/jjson-<version>.jar`. The library targets Java 8.
+
 ## Features
 
 - Use annotations to create JSON strings from objects.
