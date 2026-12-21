@@ -42,6 +42,9 @@ jobs:
       - name: Test generated readers in a consumer build
         run: bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
 
+      - name: Compare record and schema readers in a standalone consumer
+        run: bash jjson-processor/src/it/records/verify.sh
+
       - name: Run a consumer compiled against Core 0.3.0 and Stream 12
         run: bash jjson-codegen-maven-plugin/src/it/compatibility/verify.sh
 
@@ -61,6 +64,9 @@ jobs:
             jjson-stream/target/bom.xml
             jjson-stream/target/bom.json
             jjson-stream/target/sbom-verifier-report.json
+            jjson-processor/target/bom.xml
+            jjson-processor/target/bom.json
+            jjson-processor/target/sbom-verifier-report.json
             jjson-codegen-maven-plugin/target/bom.xml
             jjson-codegen-maven-plugin/target/bom.json
             jjson-codegen-maven-plugin/target/sbom-verifier-report.json
