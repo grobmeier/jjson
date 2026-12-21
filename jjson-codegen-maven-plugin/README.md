@@ -3,11 +3,13 @@
 Use Java 17 and Maven 3.9.6 or later. Add [jjson-stream](../jjson-stream/README.md)
 as a dependency.
 Add the plugin with a `generate` execution. Set the plugin and runtime to the
-same version.
+same version. This example uses a locally installed snapshot. If you import
+the [JJSON BOM](../jjson-bom/README.md), omit the version on the dependency
+and keep the version on the plugin.
 
 ```xml
 <properties>
-  <jjson.version>12</jjson.version>
+  <jjson.version>13.0.0-SNAPSHOT</jjson.version>
 </properties>
 ```
 
@@ -43,13 +45,11 @@ changes, the execution removes the obsolete generated source.
 Call `CdxReader.read(bytes)` with a UTF-8 byte array. The plugin runs during the
 build. The generated application uses `jjson-stream` at runtime.
 
-Use version 12 of both the plugin and the runtime for the contract features
-below. Regenerate readers to enable the new validation checks and read limits.
+After an upgrade, regenerate readers with a clean build.
 
 ## Matching field names
 
-With the 13-SNAPSHOT plugin and matching runtime, regenerate the reader
-to enable direct field matching. For objects with up to eight declared
+Regenerate the reader to enable direct field matching. For objects with up to eight declared
 properties, the reader can compare a quoted key such as `"price"` in
 one eight-byte load. The name must contain one to six printable ASCII
 characters and require no JSON escapes.
@@ -151,7 +151,7 @@ after any root value.
 
 To process one item at a time, build and install this checkout with
 `mvn -Dgpg.skip=true clean install`. Set both the plugin and runtime to
-`13-SNAPSHOT` and regenerate the reader. The released version 12 supports
+`13.0.0-SNAPSHOT` and regenerate the reader. Version 12 supports
 the list API. The new `forEach` overloads apply only to root arrays.
 
 ```java
@@ -303,13 +303,13 @@ These limits also cover skipped values. Reader failures raise
 
 The [consumer build](src/it/projection/pom.xml) generates readers for a
 CycloneDX identity projection, settings, a patch document, root arrays
-and maps. From the repository root, install the two modules and run the
-consumer checks. The script uses the current reactor version for both
-modules. The checks cover [per-read limits](src/it/projection/src/test/java/example/ReadLimitsTest.java)
+and maps. From the repository root, install the reactor and run the
+consumer checks. The script uses the current version for the BOM and
+plugin. The checks cover [per-read limits](src/it/projection/src/test/java/example/ReadLimitsTest.java)
 and a reader rename with a new package on an incremental build.
 
 ```sh
-mvn -pl jjson-codegen-maven-plugin,jjson-stream -am -Dgpg.skip=true -Dmaven.javadoc.skip=true install
+mvn -Dgpg.skip=true -Dmaven.javadoc.skip=true install
 bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
 ```
 

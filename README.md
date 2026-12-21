@@ -8,6 +8,7 @@ This software was originally developed for
 
 ## Modules
 
+- [jjson-bom](jjson-bom/README.md) aligns the versions of the two Java libraries.
 - [jjson](jjson/README.md) contains the core JSON model and annotation mapper.
 - [jjson-stream](jjson-stream/README.md) is the dependency-free Java 17 runtime
   for generated readers.
@@ -20,11 +21,13 @@ This software was originally developed for
 
 ## Maven Coordinates
 
-The core uses a separate version from the parent, runtime and plugin.
-For core `0.3.0`, use version `12` of both `jjson-stream`
-and `jjson-codegen-maven-plugin` if you also generate readers.
-The plugin and runtime inherit the parent version. When building locally,
-use the version from the root POM for both modules.
+Starting with 13.0.0, Core, Stream, the Maven plugin and the BOM share one
+version. Earlier releases used 0.3.0 for Core and 12 for Stream and the
+plugin. The group ID, artifact IDs and Java packages stay the same.
+
+For a local build, run `mvn -Dgpg.skip=true clean install` from the repository
+root. The examples below use the development version `13.0.0-SNAPSHOT`.
+For a released build, use the same published version throughout your POM.
 
 Add the core dependency to use the JSON model and annotation mapper.
 
@@ -32,9 +35,16 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.3.0</version>
+  <version>13.0.0-SNAPSHOT</version>
 </dependency>
 ```
+
+If you use both libraries, [import the BOM](jjson-bom/README.md) and omit
+their individual versions. Set the [code generator](jjson-codegen-maven-plugin/README.md)
+version explicitly. Upgrade the plugin and Stream together, then regenerate
+your readers with a clean build. New readers can call methods absent from
+Stream 12. Check `mvn dependency:tree -Dincludes=de.grobmeier.json` if another
+dependency also brings in Stream.
 
 When upgrading from 0.2.0, pass unescaped Java strings and keys to the
 object model. Check [numeric setters](jjson/README.md#numeric-properties)
@@ -48,7 +58,7 @@ plugin generates records and a reader that validates the contract while it
 reads UTF-8 bytes. The reader parses the syntax of skipped values without
 building an object model for them.
 
-Version 12 readers return records, immutable lists or
+Generated readers return records, immutable lists or
 [typed maps](jjson-codegen-maven-plugin/README.md#dynamic-maps).
 Each root type can allow null. Use [per-read limits](jjson-stream/README.md#per-read-limits)
 to restrict nesting, string length and array size, including skipped values.
@@ -56,7 +66,7 @@ For update documents,
 [track individual properties](jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
 to distinguish an omitted property from an explicit null.
 
-With the 13-SNAPSHOT plugin and runtime, a reader for a root array can
+A reader for a root array can
 [process one item at a time](jjson-stream/README.md#stream-a-root-array)
 from an `InputStream`. The caller owns the stream. Each callback receives
 a validated value. A later error can still invalidate the document.

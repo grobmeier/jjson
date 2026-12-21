@@ -3,7 +3,9 @@
 This optional module compares generated JJSON readers with handwritten
 Jackson Core and DSL-JSON streaming readers. A separate benchmark measures
 the cost of validation with two generated readers. The module builds
-against the current reactor. The default Maven build and release exclude it.
+against the current reactor. It inherits the same version as the runtime and
+plugin. The default build excludes it. Maven skips installation and deployment
+of the benchmark module.
 
 ## Run locally
 

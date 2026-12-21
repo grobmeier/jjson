@@ -10,11 +10,15 @@ artifact targets Java 8. For schema-generated readers on Java 17, see the
 
 ## Maven Coordinates
 
+Core now shares the reactor version. This example uses a locally installed
+snapshot. For a released build, specify its published version. If you import
+the [JJSON BOM](../jjson-bom/README.md), omit the dependency version.
+
 ```xml
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.3.0</version>
+  <version>13.0.0-SNAPSHOT</version>
 </dependency>
 ```
 
