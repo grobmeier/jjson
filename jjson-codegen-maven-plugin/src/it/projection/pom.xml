@@ -12,11 +12,25 @@
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>de.grobmeier.json</groupId>
+                <artifactId>jjson-bom</artifactId>
+                <version>${jjson.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <dependencies>
         <dependency>
             <groupId>de.grobmeier.json</groupId>
+            <artifactId>jjson</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.grobmeier.json</groupId>
             <artifactId>jjson-stream</artifactId>
-            <version>${jjson.version}</version>
         </dependency>
         <dependency>
             <groupId>junit</groupId>

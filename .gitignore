@@ -7,3 +7,4 @@ nb-configuration.xml
 /jjson-codegen-maven-plugin/target/
 /jjson-codegen-maven-plugin/src/it/projection/target/
 /jjson-benchmarks/target/
+/jjson-bom/target/

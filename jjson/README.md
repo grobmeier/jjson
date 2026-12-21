@@ -10,13 +10,29 @@ artifact targets Java 8. For schema-generated readers on Java 17, see the
 
 ## Maven Coordinates
 
+Core now shares the reactor version. This example uses a locally installed
+snapshot. For a released build, specify its published version. If you import
+the [JJSON BOM](../jjson-bom/README.md), omit the dependency version.
+
 ```xml
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.3.0</version>
+  <version>13.0.0-SNAPSHOT</version>
 </dependency>
 ```
+
+## Build the core
+
+Use Maven 3.9.6 or later and JDK 8 or later. Run this command from the
+repository root in place of the old Ant build.
+
+```bash
+mvn -B -ntp -pl jjson -Dmaven.javadoc.skip=true clean package
+```
+
+Maven runs the core tests and writes the library to
+`jjson/target/jjson-<version>.jar`. The library targets Java 8.
 
 ## Features
 
@@ -123,12 +139,3 @@ reports it as the cause of `JSONException`.
 
 `JSONDepthLimitException` keeps the serialization identifier from JJSON 0.1.9
 so Java object streams written by that release remain readable.
-
-## Project Status
-
-The Java JSON ecosystem is mature. Jackson, Gson, Moshi, Jakarta JSON-B, and
-Jakarta JSON-P are better choices for most new projects.
-
-JJSON can still be useful for small legacy Java projects, existing users of the
-`de.grobmeier.json:jjson` coordinates, and applications that need a compact JSON
-object model with stable historical behavior.

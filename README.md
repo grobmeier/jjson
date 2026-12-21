@@ -8,6 +8,7 @@ This software was originally developed for
 
 ## Modules
 
+- [jjson-bom](jjson-bom/README.md) aligns the versions of the two Java libraries.
 - [jjson](jjson/README.md) contains the core JSON model and annotation mapper.
 - [jjson-stream](jjson-stream/README.md) is the dependency-free Java 17 runtime
   for generated readers.
@@ -20,11 +21,13 @@ This software was originally developed for
 
 ## Maven Coordinates
 
-The core uses a separate version from the parent, runtime and plugin.
-For core `0.3.0`, use version `12` of both `jjson-stream`
-and `jjson-codegen-maven-plugin` if you also generate readers.
-The plugin and runtime inherit the parent version. When building locally,
-use the version from the root POM for both modules.
+Starting with 13.0.0, Core, Stream, the Maven plugin and the BOM share one
+version. Earlier releases used 0.3.0 for Core and 12 for Stream and the
+plugin. The group ID, artifact IDs and Java packages stay the same.
+
+For a local build, run `mvn -Dgpg.skip=true clean install` from the repository
+root. The examples below use the development version `13.0.0-SNAPSHOT`.
+For a released build, use the same published version throughout your POM.
 
 Add the core dependency to use the JSON model and annotation mapper.
 
@@ -32,9 +35,16 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>0.3.0</version>
+  <version>13.0.0-SNAPSHOT</version>
 </dependency>
 ```
+
+If you use both libraries, [import the BOM](jjson-bom/README.md) and omit
+their individual versions. Set the [code generator](jjson-codegen-maven-plugin/README.md)
+version explicitly. Upgrade the plugin and Stream together, then regenerate
+your readers with a clean build. New readers can call methods absent from
+Stream 12. Check `mvn dependency:tree -Dincludes=de.grobmeier.json` if another
+dependency also brings in Stream.
 
 When upgrading from 0.2.0, pass unescaped Java strings and keys to the
 object model. Check [numeric setters](jjson/README.md#numeric-properties)
@@ -48,7 +58,7 @@ plugin generates records and a reader that validates the contract while it
 reads UTF-8 bytes. The reader parses the syntax of skipped values without
 building an object model for them.
 
-Version 12 readers return records, immutable lists or
+Generated readers return records, immutable lists or
 [typed maps](jjson-codegen-maven-plugin/README.md#dynamic-maps).
 Each root type can allow null. Use [per-read limits](jjson-stream/README.md#per-read-limits)
 to restrict nesting, string length and array size, including skipped values.
@@ -56,7 +66,7 @@ For update documents,
 [track individual properties](jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
 to distinguish an omitted property from an explicit null.
 
-With the 13-SNAPSHOT plugin and runtime, a reader for a root array can
+A reader for a root array can
 [process one item at a time](jjson-stream/README.md#stream-a-root-array)
 from an `InputStream`. The caller owns the stream. Each callback receives
 a validated value. A later error can still invalidate the document.
@@ -92,7 +102,8 @@ for the complete methodology and measurement intervals.
 
 ## Build
 
-Use Maven 3.9.6 or later. CI tests the reactor and a separate Maven
+Use Maven 3.9.6 or later. Replace any Ant build step with the
+[core Maven build](jjson/README.md#build-the-core). CI tests the reactor and a separate Maven
 consumer on Java 17, 21 and 25. The runtime and plugin target Java 17.
 A separate job builds and tests the core on Java 8.
 
@@ -111,22 +122,26 @@ use only the stream runtime.
 Run the [consumer checks](jjson-codegen-maven-plugin/README.md#example)
 to compile and exercise generated readers in a separate Maven project.
 
-Release helper:
-
-```bash
-scripts/release.sh help
-```
-
 ## Verify packages
 
 Run the following commands at the repository root with Java 17 or later
 and Python 3. Maven needs online mode for CycloneDX.
 
 ```bash
-mvn -B -ntp -Psbom-verifier -Dgpg.skip=true clean install
+mvn -B -ntp -Psbom-verifier,compatibility -Dgpg.skip=true clean install
 python3 scripts/check-packages.py
 bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
+bash jjson-codegen-maven-plugin/src/it/compatibility/verify.sh
 ```
+
+The `compatibility` profile uses japicmp to check public and protected
+APIs against Core 0.3.0 and Stream 12. It fails on source or binary
+incompatibilities that japicmp detects. See each library’s
+`target/japicmp/check-library-api.diff` for the results.
+
+The first consumer imports the BOM and generates fresh readers. The second
+compiles against Core 0.3.0, Stream 12 and plugin 12. It runs that bytecode
+with the new libraries and checks the values and error location.
 
 The `sbom-verifier` profile generates `target/bom.json` and `target/bom.xml`
 in each library and plugin module. SBOM Verifier checks completeness.
@@ -140,3 +155,27 @@ To test only the core on Java 8, run the following command.
 ```bash
 mvn -B -ntp -pl jjson -Dmaven.javadoc.skip=true clean package
 ```
+
+## Release a single version
+
+Use a clean checkout, JDK 17 or later, Maven 3.9.6 or later and a GPG
+signing key. Configure the `central` server in Maven settings. Supply
+credentials through your credential manager. Run the package and
+compatibility checks before preparing the release.
+
+Run `scripts/release.sh help` to see the commands. The helper takes one
+version for the whole reactor. For example, `scripts/release.sh prepare 13.0.0`
+commits the release POMs, creates and pushes `parent-13.0.0`, and advances
+development to `13.0.1-SNAPSHOT`. Preparation updates the benchmark parent
+reference along with the other modules.
+
+**Publication is automatic on deployment.** After preparation, run
+`scripts/release.sh perform` to build the tag and publish the parent,
+BOM, Core, Stream and Maven plugin to Maven Central. The deploy build
+excludes benchmarks. The combined command `scripts/release.sh release 13.0.0`
+runs both steps.
+
+Use `scripts/release.sh publish-checkout` only to retry deployment from
+a verified `target/checkout` after confirming the original upload failed.
+Use `scripts/release.sh clean` to remove local Maven release metadata.
+It leaves Git commits and tags in place.
