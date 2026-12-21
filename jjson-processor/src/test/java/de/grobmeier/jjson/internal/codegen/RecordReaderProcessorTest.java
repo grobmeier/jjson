@@ -1,0 +1,110 @@
+/*
+ *  Copyright 2026 Christian Grobmeier
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing,
+ *  software distributed under the License is distributed
+ *  on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ *  either express or implied. See the License for the specific
+ *  language governing permissions and limitations under the License.
+ */
+package de.grobmeier.jjson.internal.codegen;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaFileObject;
+import javax.tools.ToolProvider;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.*;
+
+public class RecordReaderProcessorTest {
+    @Rule public final TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test
+    public void rejectsInvalidDeclarations() throws IOException {
+        for (String declaration : List.of("public class Item {}", "record Item() {}",
+                "public record Item<T>(T value) {}", "public interface Item {}")) {
+            reject("package example;", "@GenerateJsonReader " + declaration, "public, top-level", 3);
+        }
+        reject("", "@GenerateJsonReader public record Item() {}", "named package", 3);
+        reject("package example;", "public class Item { @GenerateJsonReader public record Nested() {} }",
+                "top-level", 3);
+    }
+
+    @Test
+    public void reportsTheComponentLine() throws IOException {
+        for (String type : List.of("int", "double", "String[]", "java.util.List<String>", "Item")) {
+            rejectComponent(type + " value", "Unsupported component type");
+        }
+        rejectComponent("@JsonName(\"\") String value", "nonempty JSON name");
+        rejectComponent("@JsonName(\"name\") String other", "Duplicate JSON name");
+        reject("package example;", """
+                @GenerateJsonReader public record Item(@JsonName("ref") String name,
+                    @JsonName("ref") String value) {}
+                """, "Duplicate JSON name", 4);
+        reject("package example;", "public record Item(@JsonName(\"ref\") String name) {}",
+                "Add @GenerateJsonReader", 3);
+    }
+
+    @Test
+    public void preservesAnExistingReader() throws IOException {
+        reject("package example;", """
+                @GenerateJsonReader public record Item(String name) {}
+                class ItemReader {}
+                """, "already exists", 3);
+    }
+
+    @Test
+    public void preservesAHandwrittenSourceInTheOutputDirectory() throws IOException {
+        var root = temporary.newFolder().toPath();
+        var output = Files.createDirectories(root.resolve("example")).resolve("ItemReader.java");
+        var handwritten = "package example; public class ItemReader {}";
+        Files.writeString(output, handwritten);
+        reject(root, "package example;", "@GenerateJsonReader public record Item(String name) {}",
+                "already exists", 3);
+        assertEquals(handwritten, Files.readString(output));
+    }
+
+    private void rejectComponent(String component, String expected) throws IOException {
+        reject("package example;", "@GenerateJsonReader public record Item(String name,\n"
+                + component + ") {}", expected, 4);
+    }
+
+    private void reject(String pkg, String declaration, String expected, long line) throws IOException {
+        var root = temporary.newFolder().toPath();
+        reject(root, pkg, declaration, expected, line);
+        assertFalse(Files.exists(root.resolve("example/ItemReader.java")));
+    }
+
+    private void reject(Path root, String pkg, String declaration, String expected, long line) throws IOException {
+        var input = root.resolve("Item.java");
+        var source = pkg + "\nimport de.grobmeier.jjson.annotation.*;\n" + declaration;
+        Files.writeString(input, source);
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        var diagnostics = new DiagnosticCollector<JavaFileObject>();
+        try (var files = compiler.getStandardFileManager(diagnostics, Locale.ROOT, null)) {
+            var task = compiler.getTask(null, files, diagnostics,
+                    List.of("--release", "17", "-proc:only", "-s", root.toString()),
+                    null, files.getJavaFileObjects(input));
+            task.setProcessors(List.of(new RecordReaderProcessor()));
+            assertFalse(source, task.call());
+        }
+        assertTrue(diagnostics.getDiagnostics().toString(), diagnostics.getDiagnostics().stream()
+                .anyMatch(d -> d.getKind() == Diagnostic.Kind.ERROR && d.getLineNumber() == line
+                        && d.getMessage(Locale.ROOT).contains(expected)));
+        assertEquals(source, Files.readString(input));
+    }
+}
