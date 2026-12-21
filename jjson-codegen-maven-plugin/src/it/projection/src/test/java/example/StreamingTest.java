@@ -130,6 +130,21 @@ public class StreamingTest {
     }
 
     @Test
+    public void countsOneColumnAtEachUtf8WidthBoundary() {
+        var session = ContactsReader.newSession();
+        for (int scalar : new int[] {0x7f, 0x80, 0x7ff, 0x800, 0xffff, 0x10000, 0x10ffff}) {
+            String value = Character.toString(scalar).repeat(8);
+            String prefix = "[{\"address\":{\"city\":\"" + value + "\"},\"skip\":\"" + value + "\"},";
+            var error = assertThrows(JsonReadException.class, () ->
+                    session.forEach(chunks(prefix + "false]", 256), ignored -> {}));
+            assertEquals(Code.TYPE, error.getCode());
+            assertEquals("/1", error.getPointer());
+            assertEquals(bytes(prefix).length, error.getByteOffsetLong());
+            assertEquals(1 + prefix.codePointCount(0, prefix.length()), error.getColumnLong());
+        }
+    }
+
+    @Test
     public void countsColumnsAfterMixedSkippedValuesAndLineBreaks() {
         for (int padding = 0; padding < Long.BYTES; padding++) {
             String prefix = "[{\"address\":null,\"skip\":[true,null,\r\n\t\""
