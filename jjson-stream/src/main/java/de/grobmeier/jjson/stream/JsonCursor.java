@@ -741,6 +741,9 @@ public abstract class JsonCursor {
             throw failure(Code.SYNTAX, "Invalid UTF-8 in string", p - 1);
         }
         int second = continuationByte(p, true);
+        // Account for all continuation bytes in one update. Only a complete
+        // item commits its column count to the stream.
+        columnBase += first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
         if (first < 0xe0) {
             return p + 1;
         }
@@ -775,7 +778,6 @@ public abstract class JsonCursor {
             position = at + 1;
             throw failure(Code.SYNTAX, message, at);
         }
-        columnBase++;
         return value;
     }
 
