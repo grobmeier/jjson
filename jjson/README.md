@@ -18,7 +18,7 @@ the [JJSON BOM](../jjson-bom/README.md), omit the dependency version.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>13.0.0-SNAPSHOT</version>
+  <version>13.0.1-SNAPSHOT</version>
 </dependency>
 ```
 

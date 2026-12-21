@@ -1,5 +1,8 @@
 # JJSON Codegen Maven Plugin
 
+This plugin generates records and readers from JSON schemas.
+For an existing flat record, use the [record processor](../jjson-processor/README.md).
+
 Use Java 17 and Maven 3.9.6 or later. Add [jjson-stream](../jjson-stream/README.md)
 as a dependency.
 Add the plugin with a `generate` execution. Set the plugin and runtime to the
@@ -9,7 +12,7 @@ and keep the version on the plugin.
 
 ```xml
 <properties>
-  <jjson.version>13.0.0-SNAPSHOT</jjson.version>
+  <jjson.version>13.0.1-SNAPSHOT</jjson.version>
 </properties>
 ```
 
@@ -151,7 +154,7 @@ after any root value.
 
 To process one item at a time, build and install this checkout with
 `mvn -Dgpg.skip=true clean install`. Set both the plugin and runtime to
-`13.0.0-SNAPSHOT` and regenerate the reader. Version 12 supports
+`13.0.1-SNAPSHOT` and regenerate the reader. Version 12 supports
 the list API. The new `forEach` overloads apply only to root arrays.
 
 ```java
