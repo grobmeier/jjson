@@ -136,7 +136,12 @@ final class JsonArrayInput {
                 int end = cursor.itemEnd();
                 if (end < available && (buffer[end] == ',' || buffer[end] == ']' || space(buffer[end]))) {
                     largestInBuffer = Math.max(end - next, largestInBuffer);
-                    advanceTo(end);
+                    // Commit the location only after the delimiter confirms a complete item.
+                    offset += end - next;
+                    line += cursor.itemLines();
+                    column = (cursor.itemLines() == 0 ? column : 1) + cursor.itemColumns();
+                    afterCR = buffer[end - 1] == '\r';
+                    next = end;
                     return value;
                 }
             } catch (BufferUnderflowException incomplete) {
@@ -175,6 +180,8 @@ final class JsonArrayInput {
                         p++;
                     }
                 }
+            } else if (ch == '\n') {
+                p = JsonCursor.skipIndent(buffer, p + 1, available) - 1;
             } else if (ch == '[' || ch == '{') {
                 depth++;
             } else if ((ch == ']' || ch == '}') && --depth == 0) {
@@ -182,30 +189,6 @@ final class JsonArrayInput {
             }
         }
         return true;
-    }
-
-    private void advanceTo(int end) {
-        while (next < end) {
-            int p = next;
-            int width = 0;
-            while (p <= end - Long.BYTES) {
-                int columns = JsonCursor.columns(buffer, p);
-                if (columns < 0) {
-                    break;
-                }
-                width += columns;
-                p += Long.BYTES;
-            }
-            if (p != next) {
-                offset += p - next;
-                column += width;
-                next = p;
-                afterCR = false;
-            }
-            if (next < end) {
-                advance(buffer[next] & 0xff);
-            }
-        }
     }
 
     private <T> T readFramed(JsonCursor cursor, Supplier<T> readItem, int index) throws IOException {

@@ -64,6 +64,10 @@ public abstract class JsonCursor {
     // Keep at most one immutable string per UTF-16 length within a stream.
     private String[] shortStrings;
     private boolean sawStringInItem;
+    private int itemLines;
+    // Subtract the last line start and its UTF-8 continuation bytes from
+    // the byte position to get the number of columns on that line.
+    private int columnBase;
     private char[] decimalChars;
     private byte[] decimalMagnitude;
 
@@ -143,11 +147,21 @@ public abstract class JsonCursor {
     final void useItem(byte[] bytes, int start, int limit, boolean partial) {
         source = bytes;
         sawStringInItem = false;
+        itemLines = 0;
+        columnBase = start;
         position = start;
         end = limit;
         this.partial = partial;
         textStart = 0;
         textEnd = 0;
+    }
+
+    final int itemLines() {
+        return itemLines;
+    }
+
+    final int itemColumns() {
+        return position - columnBase;
     }
 
     final int itemEnd() {
@@ -522,21 +536,6 @@ public abstract class JsonCursor {
         return scanQuoted(limits.maxStringLength(), true);
     }
 
-    // Only count validated input. Leave control bytes to the CR/LF tracker.
-    static int columns(byte[] input, int at) {
-        long bytes = (long) LITTLE_ENDIAN_LONG.get(input, at);
-        if (zeroBytes(bytes & (0xe0 * ONES)) != 0) {
-            return -1;
-        }
-        if ((bytes & (0x80 * ONES)) == 0) {
-            return Long.BYTES;
-        }
-        // UTF-8 continuation bytes start with 10 and add no column, even
-        // when the leading byte belongs to the preceding word.
-        long continuations = bytes & ~(bytes << 1) & (0x80 * ONES);
-        return Long.BYTES - Long.bitCount(continuations);
-    }
-
     // Stop at the first special byte or the start of the final partial word.
     static int skipPlainBlocks(byte[] input, int p, int end) {
         while (p <= end - Long.BYTES) {
@@ -776,6 +775,7 @@ public abstract class JsonCursor {
             position = at + 1;
             throw failure(Code.SYNTAX, message, at);
         }
+        columnBase++;
         return value;
     }
 
@@ -978,12 +978,34 @@ public abstract class JsonCursor {
     }
 
     private void whitespace() {
-        while (true) {
-            switch (peek()) {
-                case ' ', '\t', '\r', '\n' -> position++;
-                default -> { return; }
+        int p = position;
+        while (p < end) {
+            int ch = source[p];
+            if (ch == ' ' || ch == '\t') {
+                p++;
+            } else if (ch == '\n' || ch == '\r') {
+                p++;
+                if (ch == '\r' && p < end && source[p] == '\n') {
+                    p++;
+                }
+                itemLines++;
+                columnBase = p;
+                p = skipIndent(source, p, end);
+            } else {
+                break;
             }
         }
+        position = p;
+    }
+
+    static int skipIndent(byte[] input, int p, int end) {
+        if (p <= end - Long.BYTES && (long) LITTLE_ENDIAN_LONG.get(input, p) == ' ' * ONES) {
+            p += Long.BYTES;
+        }
+        while (p < end && input[p] == ' ') {
+            p++;
+        }
+        return p;
     }
 
     private int peek() {
