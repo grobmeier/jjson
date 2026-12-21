@@ -51,9 +51,10 @@ array delimiters, separators and whitespace between items.
 byte with the item's JSON Pointer.
 
 The reader can process documents larger than 2 GiB. It starts with a
-256-byte input buffer. After it consumes at least 256 bytes, the next
-refill uses an 8 KiB buffer. The reader decodes complete items directly
-from the input buffer. If an item starts partway through a full 8 KiB
+256-byte input buffer. It grows to 8 KiB on a refill after consuming
+256 bytes or when it keeps a split item's prefix. A session can reuse
+the larger buffer on later calls. The reader decodes complete items
+directly from the input buffer. If an item starts partway through a full
 buffer and needs more bytes, the reader can move its prefix to the
 start of the buffer and retry once. If the item still spans reads or
 needs further validation, a separate buffer holds at most one encoded item.
