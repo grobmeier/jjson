@@ -15,6 +15,7 @@
  */
 package de.grobmeier.jjson.codegen;
 
+import de.grobmeier.jjson.internal.codegen.ReaderSource;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -58,8 +59,7 @@ public final class GenerateReaderMojo extends AbstractMojo {
     @Override
     public void execute() throws MojoExecutionException {
         try {
-            var contract = SchemaCompiler.compile(schema.toPath(), packageName, readerClass);
-            String source = ReaderSource.emit(contract);
+            String source = SchemaDocument.generate(schema.toPath(), packageName, readerClass);
             String owner = project.getGroupId() + ":" + project.getArtifactId() + ":" + execution.getExecutionId();
             String executionKey = UUID.nameUUIDFromBytes(owner.getBytes(StandardCharsets.UTF_8)).toString();
             Path executionDirectory = outputDirectory.toPath().resolve(executionKey);

@@ -4,6 +4,8 @@ jjson/dependency-reduced-pom.xml
 /jjson-struts2/target/
 nb-configuration.xml
 /jjson-stream/target/
+/jjson-processor/target/
+/jjson-processor/src/it/records/target/
 /jjson-codegen-maven-plugin/target/
 /jjson-codegen-maven-plugin/src/it/projection/target/
 /jjson-benchmarks/target/

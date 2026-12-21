@@ -13,11 +13,15 @@
  *  either express or implied. See the License for the specific
  *  language governing permissions and limitations under the License.
  */
-package de.grobmeier.jjson.codegen;
+package de.grobmeier.jjson.internal.codegen;
 
-import java.io.IOException;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.Contract;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.Kind;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.Property;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.Shape;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.Size;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.Value;
 import java.math.BigInteger;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -36,23 +40,6 @@ final class SchemaCompiler {
             "JsonCursor", "String", "Object", "Class", "Record", "List", "ArrayList", "Byte",
             "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
 
-    enum Kind { OBJECT, ARRAY, MAP, STRING, BOOLEAN, INTEGER, NUMBER }
-
-    record Size(int min, int max) {}
-
-    record Value(Kind kind, String javaType, boolean nullable, Size size, NumericRange range,
-            Value item, ScalarChoices choices) {
-        static Value scalar(Map<String, Object> schema, String location, Kind kind,
-                String javaType, boolean nullable, Size size, NumericRange range) {
-            var choices = ScalarChoices.compile(schema, location, kind, nullable, size, range);
-            return new Value(kind, javaType, nullable, size, range, null, choices);
-        }
-    }
-
-    record Property(int index, String javaName, Value value, boolean trackPresence) {}
-    record Shape(String name, Map<String, Property> properties, List<String> required, boolean allowExtra) {}
-    record Contract(String packageName, String readerName, Value root, Map<String, Shape> objects) {}
-
     private final Map<String, Object> definitions;
     private final String readerName;
     private final Map<String, Shape> objects = new LinkedHashMap<>();
@@ -64,12 +51,12 @@ final class SchemaCompiler {
         this.readerName = readerName;
     }
 
-    static Contract compile(Path file, String packageName, String readerName) throws IOException {
+    static Contract compile(Object document, String packageName, String readerName) {
         if (packageName == null || !SourceVersion.isName(packageName, SourceVersion.RELEASE_17)) {
             throw new IllegalArgumentException("Expected a Java package name");
         }
         javaName(readerName, "readerClass", true);
-        Map<String, Object> schema = object(SchemaDocument.read(file), "$");
+        Map<String, Object> schema = object(document, "$");
         if (!DIALECT.equals(schema.getOrDefault("$schema", DIALECT))) {
             throw new IllegalArgumentException("Expected the JSON Schema 2020-12 dialect");
         }

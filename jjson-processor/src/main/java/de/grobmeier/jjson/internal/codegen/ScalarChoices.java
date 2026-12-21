@@ -13,10 +13,10 @@
  *  either express or implied. See the License for the specific
  *  language governing permissions and limitations under the License.
  */
-package de.grobmeier.jjson.codegen;
+package de.grobmeier.jjson.internal.codegen;
 
-import de.grobmeier.jjson.codegen.SchemaCompiler.Kind;
-import de.grobmeier.jjson.codegen.SchemaCompiler.Size;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.Kind;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.Size;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Comparator;
