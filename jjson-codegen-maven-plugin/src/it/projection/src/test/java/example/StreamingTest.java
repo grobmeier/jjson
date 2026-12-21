@@ -288,6 +288,27 @@ public class StreamingTest {
     }
 
     @Test
+    public void countsWhitespaceAndUtf8OnceWhenACompletedItemPrecedesAnError() {
+        var session = ContactsReader.newSession();
+        for (String line : new String[] {"", "\n", "\r", "\r\n", "\n\r", "\r\n\r\n"}) {
+            for (int spaces : new int[] {0, 7, 8, 9, 23}) {
+                String indent = line + " ".repeat(spaces) + "\t";
+                String item = "{\"é\": [\"🍎\"," + indent + "\"a\\nb\"]," + indent
+                        + "\"address\":{\"city\":\"Å東京🍎\"},\"漢\":\"é\\u00e9🍎\"}";
+                String text = "[\r\n " + item + "," + item + ",false]";
+                var expected = assertThrows(JsonReadException.class, () -> ContactsReader.read(bytes(text)));
+                for (int chunk : new int[] {1, 23, 256, 8192}) {
+                    var values = new ArrayList<ContactsReader.Contact>();
+                    var actual = assertThrows(JsonReadException.class, () ->
+                            session.forEach(chunks(text, chunk), values::add));
+                    compare(expected, actual);
+                    assertEquals(2, values.size());
+                }
+            }
+        }
+    }
+
+    @Test
     public void retriesSplitObjectsOnceAndKeepsTheOriginalLocation() throws IOException {
         String item = "{\"skip\":[false,null,true],\"address\":{\"city\":\"Å🍎\\nKyoto\"}}";
         int size = bytes(item).length;
