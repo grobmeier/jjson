@@ -12,6 +12,7 @@
         <java.version>17</java.version>
         <maven.compiler.release>17</maven.compiler.release>
         <maven.deploy.skip>true</maven.deploy.skip>
+        <skipPublishing>true</skipPublishing>
         <maven.install.skip>true</maven.install.skip>
         <jmh.version>1.37</jmh.version>
     </properties>

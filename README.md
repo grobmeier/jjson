@@ -122,12 +122,6 @@ use only the stream runtime.
 Run the [consumer checks](jjson-codegen-maven-plugin/README.md#example)
 to compile and exercise generated readers in a separate Maven project.
 
-Release helper:
-
-```bash
-scripts/release.sh help
-```
-
 ## Verify packages
 
 Run the following commands at the repository root with Java 17 or later
@@ -161,3 +155,27 @@ To test only the core on Java 8, run the following command.
 ```bash
 mvn -B -ntp -pl jjson -Dmaven.javadoc.skip=true clean package
 ```
+
+## Release a single version
+
+Use a clean checkout, JDK 17 or later, Maven 3.9.6 or later and a GPG
+signing key. Configure the `central` server in Maven settings. Supply
+credentials through your credential manager. Run the package and
+compatibility checks before preparing the release.
+
+Run `scripts/release.sh help` to see the commands. The helper takes one
+version for the whole reactor. For example, `scripts/release.sh prepare 13.0.0`
+commits the release POMs, creates and pushes `parent-13.0.0`, and advances
+development to `13.0.1-SNAPSHOT`. Preparation updates the benchmark parent
+reference along with the other modules.
+
+**Publication is automatic on deployment.** After preparation, run
+`scripts/release.sh perform` to build the tag and publish the parent,
+BOM, Core, Stream and Maven plugin to Maven Central. The deploy build
+excludes benchmarks. The combined command `scripts/release.sh release 13.0.0`
+runs both steps.
+
+Use `scripts/release.sh publish-checkout` only to retry deployment from
+a verified `target/checkout` after confirming the original upload failed.
+Use `scripts/release.sh clean` to remove local Maven release metadata.
+It leaves Git commits and tags in place.

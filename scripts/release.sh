@@ -1,29 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JAVA_HOME="${JAVA_HOME:-/Users/cy/.sdkman/candidates/java/17.0.6-zulu}"
-export JAVA_HOME
-export PATH="$JAVA_HOME/bin:$PATH"
-export GPG_TTY="${GPG_TTY:-$(tty)}"
+cd "$(dirname "$0")/.."
+if [[ -n ${JAVA_HOME:-} ]]; then
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
 
 usage() {
   cat <<'USAGE'
 Usage:
-  scripts/release.sh release <parent-version> <jjson-version>
-  scripts/release.sh prepare <parent-version> <jjson-version>
-  scripts/release.sh perform
-  scripts/release.sh publish-checkout
-  scripts/release.sh clean
+  scripts/release.sh prepare <major.minor.patch>   Update versions and push the release tag
+  scripts/release.sh perform                       Deploy the prepared release
+  scripts/release.sh release <major.minor.patch>   Prepare and deploy
+  scripts/release.sh publish-checkout              Deploy an existing target/checkout
+  scripts/release.sh clean                         Remove Maven release metadata
 
-Examples:
-  scripts/release.sh release 11 0.2.0
-  scripts/release.sh publish-checkout
-
-Requirements:
-  - ~/.m2/settings.xml must contain a literal <server><id>central</id> entry
-    with a Sonatype Central Portal user token.
-  - A usable GPG secret key must be available locally.
+Use a clean checkout, JDK 17 or later, Maven, GPG and the central Maven server.
 USAGE
 }
 
@@ -32,127 +24,49 @@ die() {
   exit 1
 }
 
-require_command() {
-  command -v "$1" >/dev/null 2>&1 || die "Missing required command: $1"
-}
-
-require_clean_worktree() {
-  local status
-  status="$(git -C "$ROOT_DIR" status --porcelain)"
-  [[ -z "$status" ]] || die "Working tree is not clean. Commit or stash changes before releasing."
-}
-
-require_central_credentials() {
-  local settings="${HOME}/.m2/settings.xml"
-  [[ -f "$settings" ]] || die "Missing $settings"
-  grep -Eq '<id>[[:space:]]*central[[:space:]]*</id>' "$settings" \
-    || die "Missing literal <id>central</id> server entry in $settings"
-}
-
-next_snapshot() {
-  local version="$1"
-
-  if [[ "$version" =~ ^[0-9]+$ ]]; then
-    echo "$((version + 1))-SNAPSHOT"
-    return
+check_signing() {
+  grep -Eq '<id>[[:space:]]*central[[:space:]]*</id>' "$HOME/.m2/settings.xml" ||
+    die "Configure the central server in ~/.m2/settings.xml."
+  if [[ -t 0 ]]; then
+    export GPG_TTY="${GPG_TTY:-$(tty)}"
   fi
+  echo "JJSON release signing check" | gpg --clearsign >/dev/null
+}
 
-  if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-    echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))-SNAPSHOT"
-    return
+action=${1:-help}
+case "$action" in
+  -h|--help|help) usage; exit 0 ;;
+  clean|perform|publish-checkout) [[ $# -eq 1 ]] || { usage; exit 2; } ;;
+  prepare|release)
+    [[ $# -eq 2 ]] || { usage; exit 2; }
+    version=$2
+    [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+      die "Use a version such as 13.0.0."
+    next="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))-SNAPSHOT"
+    status=$(git status --porcelain)
+    [[ -z $status ]] || die "Commit or stash changes before preparing a release."
+    ;;
+  *) usage; exit 2 ;;
+esac
+
+if [[ $action == clean ]]; then
+  exec mvn -B release:clean
+fi
+if [[ $action == publish-checkout ]]; then
+  [[ -f target/checkout/pom.xml ]] || die "Missing release checkout at target/checkout."
+  check_signing
+  cd target/checkout
+  exec mvn -B -Psonatype-oss-release deploy
+fi
+
+check_signing
+if [[ $action == prepare || $action == release ]]; then
+  # Include the optional module so its parent reference advances with the reactor.
+  mvn -B -Pbenchmarks release:prepare -DautoVersionSubmodules=true \
+    -DreleaseVersion="$version" -DdevelopmentVersion="$next" -Dtag="parent-$version"
+  if [[ $action == prepare ]]; then
+    exit 0
   fi
-
-  die "Cannot compute next snapshot for version '$version'. Use a simple integer or x.y.z version."
-}
-
-warm_gpg() {
-  echo "Checking GPG signing setup..."
-  gpgconf --kill gpg-agent >/dev/null 2>&1 || true
-  echo "jjson release signing check" | gpg --clearsign >/dev/null
-}
-
-prepare_release() {
-  local parent_version="$1"
-  local jjson_version="$2"
-  local parent_next
-  local jjson_next
-  local tag
-
-  parent_next="$(next_snapshot "$parent_version")"
-  jjson_next="$(next_snapshot "$jjson_version")"
-  tag="parent-${parent_version}"
-
-  require_clean_worktree
-  require_central_credentials
-  warm_gpg
-
-  mvn -B release:prepare \
-    -Dproject.rel.de.grobmeier.json:parent="$parent_version" \
-    -Dproject.dev.de.grobmeier.json:parent="$parent_next" \
-    -Dproject.rel.de.grobmeier.json:jjson="$jjson_version" \
-    -Dproject.dev.de.grobmeier.json:jjson="$jjson_next" \
-    -Dtag="$tag"
-}
-
-perform_release() {
-  require_central_credentials
-  warm_gpg
-  mvn -B release:perform
-}
-
-publish_checkout() {
-  local checkout_dir="${ROOT_DIR}/target/checkout"
-
-  [[ -f "${checkout_dir}/pom.xml" ]] || die "Missing release checkout at $checkout_dir"
-  require_central_credentials
-  warm_gpg
-
-  (cd "$checkout_dir" && mvn -B -Psonatype-oss-release deploy)
-}
-
-clean_release_files() {
-  mvn -B release:clean
-}
-
-main() {
-  require_command git
-  require_command grep
-  require_command gpg
-  require_command gpgconf
-  require_command mvn
-
-  cd "$ROOT_DIR"
-
-  case "${1:-}" in
-    release)
-      [[ $# -eq 3 ]] || { usage; exit 2; }
-      prepare_release "$2" "$3"
-      perform_release
-      ;;
-    prepare)
-      [[ $# -eq 3 ]] || { usage; exit 2; }
-      prepare_release "$2" "$3"
-      ;;
-    perform)
-      [[ $# -eq 1 ]] || { usage; exit 2; }
-      perform_release
-      ;;
-    publish-checkout)
-      [[ $# -eq 1 ]] || { usage; exit 2; }
-      publish_checkout
-      ;;
-    clean)
-      [[ $# -eq 1 ]] || { usage; exit 2; }
-      clean_release_files
-      ;;
-    -h|--help|help|"")
-      usage
-      ;;
-    *)
-      usage
-      exit 2
-      ;;
-  esac
-}
-
-main "$@"
+fi
+# Preparation records active profiles. Exclude benchmarks from the deploy reactor.
+exec mvn -B release:perform '-DreleaseProfiles=!benchmarks'
