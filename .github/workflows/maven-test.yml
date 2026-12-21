@@ -34,13 +34,16 @@ jobs:
           cache: maven
 
       - name: Build packages and verify SBOMs
-        run: mvn -B -ntp -Psbom-verifier -Dgpg.skip=true clean install
+        run: mvn -B -ntp -Psbom-verifier,compatibility -Dgpg.skip=true clean install
 
       - name: Check release archives and SBOM identities
         run: python3 scripts/check-packages.py
 
       - name: Test generated readers in a consumer build
         run: bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
+
+      - name: Run a consumer compiled against Core 0.3.0 and Stream 12
+        run: bash jjson-codegen-maven-plugin/src/it/compatibility/verify.sh
 
       - name: Upload SBOMs and verification reports
         if: always()

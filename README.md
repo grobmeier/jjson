@@ -134,10 +134,20 @@ Run the following commands at the repository root with Java 17 or later
 and Python 3. Maven needs online mode for CycloneDX.
 
 ```bash
-mvn -B -ntp -Psbom-verifier -Dgpg.skip=true clean install
+mvn -B -ntp -Psbom-verifier,compatibility -Dgpg.skip=true clean install
 python3 scripts/check-packages.py
 bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
+bash jjson-codegen-maven-plugin/src/it/compatibility/verify.sh
 ```
+
+The `compatibility` profile uses japicmp to check public and protected
+APIs against Core 0.3.0 and Stream 12. It fails on source or binary
+incompatibilities that japicmp detects. See each library’s
+`target/japicmp/check-library-api.diff` for the results.
+
+The first consumer imports the BOM and generates fresh readers. The second
+compiles against Core 0.3.0, Stream 12 and plugin 12. It runs that bytecode
+with the new libraries and checks the values and error location.
 
 The `sbom-verifier` profile generates `target/bom.json` and `target/bom.xml`
 in each library and plugin module. SBOM Verifier checks completeness.
