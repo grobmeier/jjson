@@ -231,7 +231,7 @@ public class JsonCursorTest {
     }
 
     @Test
-    public void skipsIndentedKeysAndResumesPlainBlocksAfterEscapes() {
+    public void skipsIndentedKeysAndMixedTextAcrossBlockBoundaries() {
         for (int length : new int[] {0, 1, 7, 8, 9, 32}) {
             String key = "a".repeat(length);
             String prefix = "{\r\n        \"" + key + "\" : \"é\\\"🍎" + "x".repeat(32 + length);
