@@ -1,0 +1,32 @@
+plugins {
+    id 'application'
+}
+
+repositories {
+    mavenLocal()
+}
+
+def jjsonVersion = providers.gradleProperty('jjsonVersion').get()
+
+dependencies {
+    implementation "de.grobmeier.json:jjson-stream:$jjsonVersion"
+    compileOnly "de.grobmeier.json:jjson-processor:$jjsonVersion"
+    annotationProcessor "de.grobmeier.json:jjson-processor:$jjsonVersion"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+application {
+    mainClass = 'example.Example'
+}
+
+def runtime = configurations.runtimeClasspath
+tasks.named('run') {
+    doFirst {
+        def libraries = runtime.files.findAll { it.name.startsWith('jjson-') }
+        assert libraries.size() == 1
+        assert libraries.first().name == "jjson-stream-${jjsonVersion}.jar"
+    }
+}

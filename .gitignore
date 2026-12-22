@@ -6,6 +6,8 @@ nb-configuration.xml
 /jjson-stream/target/
 /jjson-processor/target/
 /jjson-processor/src/it/records/target/
+/jjson-processor/src/it/gradle/.gradle/
+/jjson-processor/src/it/gradle/build/
 /jjson-codegen-maven-plugin/target/
 /jjson-codegen-maven-plugin/src/it/projection/target/
 /jjson-benchmarks/target/
