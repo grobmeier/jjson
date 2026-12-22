@@ -425,6 +425,41 @@ public abstract class JsonCursor {
         }
     }
 
+    /** Read a signed 32-bit integer token. A decimal point or exponent changes the token type. */
+    protected final int readInt32() {
+        int start = valueOffset();
+        int first = peek();
+        if (first != '-' && (first < '0' || first > '9')) {
+            throw typeError("integer", "Expected an integer token");
+        }
+        boolean negative = first == '-';
+        int digitsStart = negative ? start + 1 : start;
+        int i = digitsStart;
+        long magnitude = 0;
+        // Eleven digits always exceed the range. Continue scanning to distinguish fractions.
+        while (i < end && source[i] >= '0' && source[i] <= '9') {
+            if (i - digitsStart < 11) {
+                magnitude = magnitude * 10 + source[i] - '0';
+            }
+            i++;
+        }
+        if (i == digitsStart || (i - digitsStart > 1 && source[digitsStart] == '0')) {
+            position = i == digitsStart ? i : digitsStart + 1;
+            throw error("Invalid integer token");
+        }
+        if (i < end && (source[i] == '.' || source[i] == 'e' || source[i] == 'E')) {
+            // Validate malformed fractions and exponents before reporting a type mismatch.
+            numberEnd(start);
+            throw typeError("integer", "Expected an integer token");
+        }
+        long value = negative ? -magnitude : magnitude;
+        if ((int) value != value) {
+            throw failure(Code.INTEGER_RANGE, "Expected a signed 32-bit integer", start);
+        }
+        position = i;
+        return (int) value;
+    }
+
     protected final long readInteger() {
         // Up to 18 digits fit in a long. Let the existing exact conversion handle
         // larger tokens, fractions, exponents and malformed input.

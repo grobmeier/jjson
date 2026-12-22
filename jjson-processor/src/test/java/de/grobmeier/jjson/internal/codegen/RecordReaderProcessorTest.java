@@ -18,6 +18,7 @@ package de.grobmeier.jjson.internal.codegen;
 import de.grobmeier.jjson.annotation.JsonName;
 import de.grobmeier.jjson.annotation.JsonNullable;
 import de.grobmeier.jjson.annotation.JsonOptional;
+import de.grobmeier.jjson.stream.JsonReadException;
 import de.grobmeier.jjson.stream.JsonReadLimits;
 import java.io.IOException;
 import java.net.URL;
@@ -84,7 +85,7 @@ public class RecordReaderProcessorTest {
         rejectComponent(field + "<" + field + "<String>> label", "only as the outer type");
         rejectComponent("java.util.List<" + field + "<String>> labels", "only as the outer type");
         rejectComponent(field + "<java.util.List<" + field + "<String>>> labels", "only as the outer type");
-        rejectComponent(field + "<Integer> count", "Unsupported component type");
+        rejectComponent(field + "<Short> count", "Unsupported component type");
         rejectComponent("java.util.Optional<String> label", "Unsupported component type");
         rejectComponent("@JsonNullable " + field + "<Item> next", "Recursive record reference");
     }
@@ -94,7 +95,7 @@ public class RecordReaderProcessorTest {
         for (String type : List.of("java.util.List", "java.util.List<java.util.List<String>>")) {
             rejectComponent(type + " items", "Use List<T>");
         }
-        for (String item : List.of("?", "? extends String", "Integer", "String[]", "java.util.Set<Long>")) {
+        for (String item : List.of("?", "? extends String", "Short", "String[]", "java.util.Set<Long>")) {
             rejectComponent("java.util.List<" + item + "> items", "Unsupported component type");
         }
     }
@@ -139,6 +140,53 @@ public class RecordReaderProcessorTest {
         }
         for (var component : BinaryChild.class.getRecordComponents()) {
             assertEquals(0, component.getDeclaredAnnotations().length);
+        }
+    }
+
+    @Test
+    public void readsBoxedIntegersWithoutChangingLongSemantics() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path input = root.resolve("Item.java");
+        Files.writeString(input, """
+                package example;
+                import de.grobmeier.jjson.annotation.*;
+                import de.grobmeier.jjson.stream.JsonField;
+                @GenerateJsonReader public record Item(
+                        @JsonOptional @JsonNullable Integer month,
+                        @JsonOptional java.util.List<Integer> days,
+                        @JsonOptional @JsonNullable JsonField<Integer> count,
+                        @JsonOptional Long legacy) {}
+                """);
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        try (var files = compiler.getStandardFileManager(null, Locale.ROOT, null)) {
+            var task = compiler.getTask(null, files, null,
+                    List.of("--release", "17", "-d", root.toString()), null, files.getJavaFileObjects(input));
+            task.setProcessors(List.of(new RecordReaderProcessor()));
+            assertTrue(task.call());
+        }
+        try (var loader = new URLClassLoader(new URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
+            var read = loader.loadClass("example.ItemReader").getMethod("read", byte[].class);
+            var item = read.invoke(null, """
+                    {"month":2,"days":[1,2],"count":null,"legacy":2.0}
+                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var type = item.getClass();
+            assertEquals(2, type.getMethod("month").invoke(item));
+            assertEquals(List.of(1, 2), type.getMethod("days").invoke(item));
+            assertEquals(2L, type.getMethod("legacy").invoke(item));
+            assertEquals(new de.grobmeier.jjson.stream.JsonField<>(true, null), type.getMethod("count").invoke(item));
+            assertEquals(read.invoke(null, "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                    read.invoke(null, "{\"month\":null}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            for (var test : List.of(
+                    List.of("{\"month\":2e0}", "TYPE", "/month"),
+                    List.of("{\"days\":[1,2.0]}", "TYPE", "/days/1"),
+                    List.of("{\"count\":2147483648}", "INTEGER_RANGE", "/count"),
+                    List.of("{\"month\":-2147483649}", "INTEGER_RANGE", "/month"))) {
+                var cause = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                        () -> read.invoke(null, test.get(0).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                var error = (JsonReadException) cause.getCause();
+                assertEquals(test.get(1), error.getCode().name());
+                assertEquals(test.get(2), error.getPointer());
+            }
         }
     }
 

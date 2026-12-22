@@ -198,6 +198,7 @@ final class RecordCompiler {
         Kind kind = switch (name) {
             case "java.lang.String" -> Kind.STRING;
             case "boolean", "java.lang.Boolean" -> Kind.BOOLEAN;
+            case "java.lang.Integer" -> Kind.INT32;
             case "long", "java.lang.Long" -> Kind.INTEGER;
             case "java.math.BigDecimal" -> Kind.NUMBER;
             default -> null;

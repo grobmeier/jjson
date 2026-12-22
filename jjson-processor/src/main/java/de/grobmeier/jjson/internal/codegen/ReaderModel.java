@@ -25,7 +25,7 @@ final class ReaderModel {
     // Use the qualified name to avoid collisions and keep Stream off the processor path.
     static final String FIELD_TYPE = "de.grobmeier.jjson.stream.JsonField";
 
-    enum Kind { OBJECT, ARRAY, MAP, STRING, BOOLEAN, INTEGER, NUMBER }
+    enum Kind { OBJECT, ARRAY, MAP, STRING, BOOLEAN, INT32, INTEGER, NUMBER }
 
     record Size(int min, int max) {}
 

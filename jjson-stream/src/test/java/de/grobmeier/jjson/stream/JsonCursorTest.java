@@ -35,6 +35,36 @@ public class JsonCursorTest {
     }
 
     @Test
+    public void int32RequiresIntegerTokensWhileLongAcceptsExactValues() {
+        for (String token : new String[] {"2.0", "2e0", "2E+0", "20e-1"}) {
+            var mismatch = assertThrows(JsonReadException.class, () -> new Cursor("  " + token).readInt32());
+            assertEquals(JsonReadException.Code.TYPE, mismatch.getCode());
+            assertEquals("integer", mismatch.getExpectedType());
+            assertEquals("number", mismatch.getActualType());
+            assertEquals(2, mismatch.getByteOffset());
+            assertEquals(2L, new Cursor(token).readInteger());
+        }
+        for (String input : new String[] {"-", "2.", "2e", "2e+", "01", "-01"}) {
+            var bad = assertThrows(JsonReadException.class, () -> new Cursor(input).readInt32());
+            assertEquals(JsonReadException.Code.SYNTAX, bad.getCode());
+        }
+    }
+
+    @Test
+    public void int32ReportsOverflowAtTokenStart() {
+        for (int n : new int[] {Integer.MIN_VALUE, -1, 0, 1, Integer.MAX_VALUE}) {
+            var cursor = new Cursor(" " + n + " ");
+            assertEquals(n, cursor.readInt32());
+            cursor.finish();
+        }
+        for (String input : new String[] {"2147483648", "-2147483649", "-21474836480", "18446744073709551616"}) {
+            var error = assertThrows(JsonReadException.class, () -> new Cursor(" " + input).readInt32());
+            assertEquals(JsonReadException.Code.INTEGER_RANGE, error.getCode());
+            assertEquals(1, error.getByteOffset());
+        }
+    }
+
+    @Test
     public void readsAsciiEscapesAndUtf8AcrossBlockPositions() {
         for (int offset = 0; offset < Long.BYTES; offset++) {
             String prefix = "a".repeat(16 + offset);

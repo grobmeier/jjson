@@ -337,6 +337,7 @@ public final class ReaderSource {
             case STRING -> value.size() == null ? "readString()"
                     : "readSizedString(" + value.size().min() + ", " + value.size().max() + ")";
             case BOOLEAN -> "readBoolean()";
+            case INT32 -> "readInt32()";
             case INTEGER, NUMBER -> {
                 String method = value.kind() == Kind.INTEGER ? "readInteger" : "readDecimal";
                 NumericRange range = value.range();
