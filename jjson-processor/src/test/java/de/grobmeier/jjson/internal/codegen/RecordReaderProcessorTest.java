@@ -62,6 +62,30 @@ public class RecordReaderProcessorTest {
     }
 
     @Test
+    public void rejectsMissingOrNullPrimitivesAndUnattachedAnnotations() throws IOException {
+        for (String annotation : List.of("@JsonOptional", "@JsonNullable", "@JsonOptional @JsonNullable")) {
+            rejectComponent(annotation + " long count", "Use Long");
+            rejectComponent(annotation + " boolean active", "Use Boolean");
+            reject("package example;", "public record Item(" + annotation + " String label) {}",
+                    "Add @GenerateJsonReader", 3);
+        }
+    }
+
+    @Test
+    public void rejectsUnsupportedPresenceTypes() throws IOException {
+        String field = "de.grobmeier.jjson.stream.JsonField";
+        for (String type : List.of(field, field + "<?>", field + "<? extends String>")) {
+            rejectComponent(type + " label", "concrete JsonField<T>");
+        }
+        rejectComponent(field + "<" + field + "<String>> label", "only as the outer type");
+        rejectComponent("java.util.List<" + field + "<String>> labels", "only as the outer type");
+        rejectComponent(field + "<java.util.List<" + field + "<String>>> labels", "only as the outer type");
+        rejectComponent(field + "<Integer> count", "Unsupported component type");
+        rejectComponent("java.util.Optional<String> label", "Unsupported component type");
+        rejectComponent("@JsonNullable " + field + "<Item> next", "Recursive record reference");
+    }
+
+    @Test
     public void rejectsUnsupportedListItems() throws IOException {
         for (String type : List.of("java.util.List", "java.util.List<java.util.List<String>>")) {
             rejectComponent(type + " items", "Use List<T>");
@@ -114,7 +138,7 @@ public class RecordReaderProcessorTest {
         for (int i = 0; i < maximum - 3; i++) {
             declaration.append("public record Node").append(i).append("(Node").append(i + 1).append(" next) {}\n");
         }
-        declaration.append("public record Node").append(maximum - 3).append("(Leaf last) {}\n}");
+        declaration.append("public record Node").append(maximum - 3).append("(de.grobmeier.jjson.stream.JsonField<Leaf> last) {}\n}");
         var root = temporary.newFolder().toPath();
         var input = root.resolve("Item.java");
         Files.writeString(input, "package example;\nimport de.grobmeier.jjson.annotation.*;\n" + declaration);
@@ -127,7 +151,7 @@ public class RecordReaderProcessorTest {
             assertTrue(task.call());
         }
         assertTrue(Files.exists(root.resolve("example/ItemReader.java")));
-        reject("package example;", declaration.toString().replace("Leaf last", "java.util.List<Leaf> last"),
+        reject("package example;", declaration.toString().replace("<Leaf> last", "<java.util.List<Leaf>> last"),
                 "exceeds " + maximum + " containers", maximum + 2);
     }
 

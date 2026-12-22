@@ -16,11 +16,14 @@
 package de.grobmeier.jjson.internal.codegen;
 
 import de.grobmeier.jjson.annotation.JsonName;
+import de.grobmeier.jjson.annotation.JsonNullable;
+import de.grobmeier.jjson.annotation.JsonOptional;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Contract;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Kind;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Property;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Shape;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Value;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,6 +87,7 @@ final class RecordCompiler {
         types.put(type, null);
         int height = 1;
         var fields = new LinkedHashMap<String, Property>();
+        var required = new ArrayList<String>();
         for (var component : type.getRecordComponents()) {
             String javaName = component.getSimpleName().toString();
             JsonName alias = component.getAnnotation(JsonName.class);
@@ -96,18 +100,54 @@ final class RecordCompiler {
                 error.accept(component, "Duplicate JSON name '" + key + "'. Use a unique name for each component.");
                 return null;
             }
-            Resolved field = resolve(component.asType(), component, depth + 1, false);
+            boolean optional = component.getAnnotation(JsonOptional.class) != null;
+            boolean nullable = component.getAnnotation(JsonNullable.class) != null;
+            boolean trackPresence = isJsonField(component.asType());
+            Resolved field = componentValue(component, depth + 1, optional || nullable, trackPresence);
             if (field == null) {
                 return null;
             }
             height = Math.max(height, 1 + field.height());
-            fields.put(key, new Property(fields.size(), javaName, field.value(), false));
+            if (!optional) {
+                required.add(key);
+            }
+            // Nullability belongs to this use of a child, not its cached record type.
+            Value value = nullable ? field.value().asNullable() : field.value();
+            fields.put(key, new Property(fields.size(), javaName, value, trackPresence));
         }
         String name = type.getQualifiedName().toString();
-        shapes.put(name, new Shape(name, suffix, fields, List.copyOf(fields.keySet()), true));
+        shapes.put(name, new Shape(name, suffix, fields, List.copyOf(required), true));
         var result = new Resolved(new Value(Kind.OBJECT, name, false, null, null, null, null), height);
         types.put(type, result);
         return result;
+    }
+
+    private Resolved componentValue(RecordComponentElement component, int depth,
+            boolean needsReference, boolean trackPresence) {
+        TypeMirror fieldType = component.asType();
+        if (needsReference && fieldType.getKind().isPrimitive()) {
+            String suggestion = switch (fieldType.getKind()) {
+                case LONG -> "Long";
+                case BOOLEAN -> "Boolean";
+                default -> "a supported reference type";
+            };
+            error.accept(component, "Use " + suggestion + " for an optional or nullable component.");
+            return null;
+        }
+        if (trackPresence) {
+            var arguments = ((DeclaredType) fieldType).getTypeArguments();
+            if (arguments.size() != 1 || !(arguments.get(0) instanceof DeclaredType)) {
+                error.accept(component, "Specify a concrete JsonField<T> value type.");
+                return null;
+            }
+            fieldType = arguments.get(0);
+        }
+        return resolve(fieldType, component, depth, false);
+    }
+
+    private static boolean isJsonField(TypeMirror type) {
+        return type instanceof DeclaredType declared
+                && ((TypeElement) declared.asElement()).getQualifiedName().contentEquals(ReaderModel.FIELD_TYPE);
     }
 
     private boolean isSourceRecord(TypeElement type, Element site) {
@@ -131,7 +171,7 @@ final class RecordCompiler {
             owner = enclosing;
         }
         if (!sources.contains(owner)) {
-            error.accept(site, "Compile " + type + " with the root record. Compiled classes lose @JsonName aliases.");
+            error.accept(site, "Compile " + type + " with the root record. Compiled classes lose component annotations.");
             return false;
         }
         return true;
@@ -146,6 +186,10 @@ final class RecordCompiler {
         if (type instanceof DeclaredType declared) {
             var element = (TypeElement) declared.asElement();
             name = element.getQualifiedName().toString();
+            if (name.equals(ReaderModel.FIELD_TYPE)) {
+                error.accept(site, "Use JsonField<T> only as the outer type of a record component.");
+                return null;
+            }
             if (element.getKind() == ElementKind.RECORD) {
                 return object(element, site, depth);
             }

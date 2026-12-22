@@ -17,6 +17,8 @@ package de.grobmeier.jjson.internal.codegen;
 
 import de.grobmeier.jjson.annotation.GenerateJsonReader;
 import de.grobmeier.jjson.annotation.JsonName;
+import de.grobmeier.jjson.annotation.JsonNullable;
+import de.grobmeier.jjson.annotation.JsonOptional;
 import java.io.BufferedReader;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -38,7 +40,12 @@ import javax.tools.Diagnostic;
 import javax.tools.StandardLocation;
 
 /** Generates a reader that calls the annotated record's canonical constructor. */
-@SupportedAnnotationTypes({"de.grobmeier.jjson.annotation.GenerateJsonReader", "de.grobmeier.jjson.annotation.JsonName"})
+@SupportedAnnotationTypes({
+        "de.grobmeier.jjson.annotation.GenerateJsonReader",
+        "de.grobmeier.jjson.annotation.JsonName",
+        "de.grobmeier.jjson.annotation.JsonOptional",
+        "de.grobmeier.jjson.annotation.JsonNullable"
+})
 public final class RecordReaderProcessor extends AbstractProcessor {
     /** Create a processor for a compiler invocation. */
     public RecordReaderProcessor() {}
@@ -65,11 +72,12 @@ public final class RecordReaderProcessor extends AbstractProcessor {
             complete &= generate(type, compiler);
             reachable.addAll(compiler.records());
         }
-        // An invalid graph may leave legitimate child aliases unvisited.
+        // An invalid graph may leave legitimate child annotations unvisited.
         if (!complete) {
             return true;
         }
-        for (Element component : round.getElementsAnnotatedWith(JsonName.class)) {
+        for (Element component : round.getElementsAnnotatedWithAny(
+                Set.of(JsonName.class, JsonOptional.class, JsonNullable.class))) {
             if (!reachable.contains(component.getEnclosingElement())) {
                 error(component, "Add @GenerateJsonReader to the root that uses this record.");
             }

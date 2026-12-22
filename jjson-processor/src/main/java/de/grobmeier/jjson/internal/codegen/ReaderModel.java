@@ -22,12 +22,19 @@ import java.util.Map;
 final class ReaderModel {
     private ReaderModel() {}
 
+    // Use the qualified name to avoid collisions and keep Stream off the processor path.
+    static final String FIELD_TYPE = "de.grobmeier.jjson.stream.JsonField";
+
     enum Kind { OBJECT, ARRAY, MAP, STRING, BOOLEAN, INTEGER, NUMBER }
 
     record Size(int min, int max) {}
 
     record Value(Kind kind, String javaType, boolean nullable, Size size, NumericRange range,
             Value item, ScalarChoices choices) {
+        Value asNullable() {
+            return new Value(kind, javaType, true, size, range, item, choices);
+        }
+
         static Value scalar(Map<String, Object> schema, String location, Kind kind,
                 String javaType, boolean nullable, Size size, NumericRange range) {
             var choices = ScalarChoices.compile(schema, location, kind, nullable, size, range);
