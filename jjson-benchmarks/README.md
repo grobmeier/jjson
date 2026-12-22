@@ -39,14 +39,23 @@ Run this comparison after the benchmark build. It needs no external files.
 
 ```bash
 bash jjson-benchmarks/run.sh 'benchmark.RecordReaders.*'
+bash jjson-benchmarks/run.sh 'benchmark.NestedRecordReaders.*'
 ```
 
-Each operation reads the same preloaded UTF-8 object and returns one record.
+Each operation reads one preloaded UTF-8 object and returns one record.
+The flat comparison uses one component.
 Both readers extract `bom-ref`, `name` and `version` and skip a nested licence array.
 The `record` method returns an [application record](src/main/java/benchmark/Component.java).
 The `schema` method returns a record generated from [the matching schema](src/main/schema/component.json).
 The setup checks all three values before timing. The benchmark reports nanoseconds
-and allocated bytes per object. It excludes compilation and file I/O.
+and allocated bytes per object.
+
+The [nested comparison](src/main/java/benchmark/NestedRecordReaders.java) reads
+one synthetic document with metadata and 64 components. Each component has a
+reference and a list of tags. Every fourth list is empty. The readers skip
+licence details. Setup checks the metadata, references and tags against the
+expected document. The benchmark reports microseconds and allocated bytes
+per document. Both comparisons exclude compilation and file I/O.
 
 ## Product arrays
 

@@ -84,6 +84,14 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>bom</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/bom.json</schema>
+                            <readerClass>BomSchemaReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>component-array</id>
                         <goals><goal>generate</goal></goals>
                         <configuration>
