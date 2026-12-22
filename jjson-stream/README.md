@@ -173,6 +173,9 @@ limit before buffering the input.
 
 ## Property presence
 
+For an [annotated record](../jjson-processor/README.md#optional-and-nullable-components),
+use `@JsonOptional @JsonNullable JsonField<String> name` to accept all three states below.
+
 The [property flag](../jjson-codegen-maven-plugin/README.md#missing-properties-and-explicit-nulls)
 `"x-java-presence": true` changes the selected accessor from `T` to
 `de.grobmeier.jjson.stream.JsonField<T>`. The accessor always returns a

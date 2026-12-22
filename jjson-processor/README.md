@@ -61,8 +61,8 @@ System.out.println(bom.components().get(0).reference()); // c1
 ```
 
 Compile the root and all child records together. The compiler discards
-`@JsonName` after compilation. The processor rejects child records available
-only as compiled classes because it cannot recover their aliases.
+the JJSON annotations after compilation. The processor rejects binary-only
+children because it cannot recover their aliases or input rules.
 If an incremental build supplies only a compiled child, run `mvn clean compile`.
 
 The reader passes immutable lists to canonical constructors. Empty arrays give
@@ -72,6 +72,62 @@ Your constructors control the values the records store.
 The reader applies the same checks to every record. For example, a missing
 reference in the second component gives `REQUIRED` at `/components/1/bom-ref`.
 A null first tag gives `TYPE` at `/components/1/tags/0` for that component.
+
+## Optional and nullable components
+
+Use `@JsonOptional` when the sender can omit a key.
+Use `@JsonNullable` when the sender can supply JSON null.
+The annotations apply independently to the component that declares them.
+
+| Declaration | Missing key | Explicit JSON null |
+| --- | --- | --- |
+| `String name` | `REQUIRED` error | `TYPE` error |
+| `@JsonOptional String name` | Java null | `TYPE` error |
+| `@JsonNullable String name` | `REQUIRED` error | Java null |
+| `@JsonOptional @JsonNullable String name` | Java null | Java null |
+
+These rules apply to reference types, including records and lists.
+Use `Long` or `Boolean` for annotated numeric or boolean primitives.
+The reader preserves zero and false. It supplies no default value.
+List elements and the root object must always be non-null.
+
+### Track changes with JsonField
+
+An update can omit a field, clear its value or supply a replacement.
+Declare a [`JsonField<T>`](../jjson-stream/README.md#property-presence) component to distinguish these inputs.
+The wrapper tracks presence. The annotations still determine which inputs the reader accepts.
+
+```java
+package example;
+
+import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.JsonName;
+import de.grobmeier.jjson.annotation.JsonNullable;
+import de.grobmeier.jjson.annotation.JsonOptional;
+import de.grobmeier.jjson.stream.JsonField;
+import java.util.List;
+
+@GenerateJsonReader
+public record ComponentUpdate(
+        @JsonName("bom-ref") String reference,
+        @JsonOptional String version,
+        @JsonNullable String description,
+        @JsonOptional @JsonNullable JsonField<List<String>> tags) {}
+```
+
+In this [example](src/it/records/src/main/java/example/UpdateExample.java), the sender must include
+`description`, even when its value is null. The reader always passes a non-null wrapper for `tags`.
+
+| Input for `tags` | `isPresent()` | `isNull()` | `value()` |
+| --- | --- | --- | --- |
+| Key omitted | `false` | `false` | `null` |
+| `"tags": null` | `true` | `true` | `null` |
+| `"tags": []` | `true` | `false` | Immutable empty list |
+| `"tags": ["api"]` | `true` | `false` | Immutable list containing `"api"` |
+
+Use `JsonField<T>` only as the outer type of a component. Supply a supported reference type for `T`.
+The compiler rejects raw wrappers, wildcards, nested wrappers and wrappers as list elements.
+The wrapper adds no JSON nesting level.
 
 ## Maven configuration
 
@@ -140,8 +196,8 @@ are compile-time dependencies. The only JJSON runtime dependency is
   and paths longer than 128 containers. You can set a lower limit when reading.
 - The JSON key matches the component name unless you specify `@JsonName`.
   Keys must be unique and nonempty. Input order is unrestricted.
-- Each component requires a value, including boxed types. A missing key gives
-  `REQUIRED`. An explicit null gives `TYPE`. A repeated declared key gives `DUPLICATE`.
+- Each component requires a non-null value by default, including boxed types.
+  A repeated declared key gives `DUPLICATE` even if the first value was an allowed null.
 - The reader checks the syntax of extra fields and skips their values.
   It rejects trailing input after the root object.
 - The compiler reports unsupported declarations and conflicting reader names.
@@ -154,7 +210,7 @@ Limits also apply to skipped values. A `JsonReadException` reports the
 For example, a missing reference gives the JSON Pointer `/bom-ref`.
 
 Use the [schema plugin](../jjson-codegen-maven-plugin/README.md) for root arrays,
-maps, optional fields or nullable values.
+maps or nullable list items.
 
 ## Verify the example
 
@@ -165,4 +221,4 @@ bash jjson-processor/src/it/records/verify.sh
 ```
 
 The [example](src/it/records/pom.xml) compiles without a schema and runs with Stream alone.
-The separate `compare` profile generates schema readers for the flat and nested comparison tests.
+The separate `compare` profile generates schema readers for the flat, nested and update comparisons.

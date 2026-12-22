@@ -58,8 +58,8 @@ The legacy `jjson-struts2` adapter ended with version `0.0.12`.
 ### From an existing Java record
 
 Add the [annotation processor](jjson-processor/README.md) to the compiler path.
-The processor reads required, non-null components, including
-[nested records and lists](jjson-processor/README.md#nested-records-and-lists).
+The processor reads scalars, [nested records and lists](jjson-processor/README.md#nested-records-and-lists).
+Components are required and non-null by default.
 
 ```java
 @GenerateJsonReader
@@ -68,6 +68,9 @@ public record Component(@JsonName("bom-ref") String reference, String name, Stri
 
 Call `ComponentReader.read(utf8)` to return your own `Component`.
 Compile the root and its child records together. Only `jjson-stream` is required at runtime.
+
+Use [`@JsonOptional` and `@JsonNullable`](jjson-processor/README.md#optional-and-nullable-components)
+to permit missing keys and explicit nulls independently. Use `JsonField<T>` to distinguish them in an update.
 
 ### From a JSON schema
 
