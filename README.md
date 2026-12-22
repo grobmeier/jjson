@@ -1,7 +1,12 @@
 # JJSON
 
-JJSON is a Java library for working with JSON. It provides a JSON object model,
-annotation-based binding and typed readers generated from Java records or JSON schemas.
+Declare the fields you need in a Java record. JJSON generates a reader that
+checks the JSON and calls your constructor directly. It skips unused values
+without building a tree. The generated reader needs only JJSON Stream at runtime.
+
+In Spring MVC or Jakarta REST, select one request type and keep Jackson for
+other types and responses. You can also generate readers from JSON contracts
+or use Core to edit a JSON tree.
 
 This software was originally developed for
 [Time & Bill](https://timeandbill.de/), a time tracking application.
@@ -27,7 +32,7 @@ Starting with 13.0.0, Core, Stream, the Maven plugin and the BOM share one
 version. Earlier releases used 0.3.0 for Core and 12 for Stream and the
 plugin. The group ID, artifact IDs and Java packages stay the same.
 
-Use version `13.1.0` for all JJSON dependencies and build tools.
+Use version `13.2.0` for all JJSON dependencies and build tools.
 The [BOM](jjson-bom/README.md) manages Core and Stream. Specify the version
 of the record processor or Maven plugin separately.
 
@@ -37,7 +42,7 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>13.1.0</version>
+  <version>13.2.0</version>
 </dependency>
 ```
 
@@ -76,8 +81,8 @@ To read HTTP requests, add an annotation to the selected root record.
 - [`@SpringMvcReader`](jjson-processor/README.md#spring-mvc-request-bodies) generates a converter that you register before Jackson.
 - [`@JakartaRestReader`](jjson-processor/README.md#jakarta-rest-request-bodies) generates a Jakarta REST provider.
 
-Both options leave response writing to your application. They require the processor
-from this source tree. Version 13.1.0 does not include them.
+Both options leave response writing to your application. Use JJSON Processor
+13.2.0 or later. Each adapter defaults to a 1 MiB request limit.
 
 Use [`@JsonOptional` and `@JsonNullable`](jjson-processor/README.md#optional-and-nullable-components)
 to permit missing keys and explicit nulls independently. Use `JsonField<T>` to distinguish them in an update.

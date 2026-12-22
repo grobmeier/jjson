@@ -36,14 +36,11 @@ Exceptions from that constructor propagate unchanged. The reader uses no reflect
 Use `@SpringMvcReader` with `@GenerateJsonReader` to generate both `OrderReader` and
 `OrderHttpMessageConverter`. The converter reads requests for this record only.
 
-1. Run `mvn -pl jjson-processor -am -Dgpg.skip=true install` from the repository root.
-   The released 13.1.0 processor does not include this annotation.
-2. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
-   Use the installed version for both Stream and the processor.
-   For a local Gradle build, include `mavenLocal()` in your repositories.
-3. Include Spring Web on the application's compile and runtime classpaths.
+1. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
+   Use version 13.2.0 for Stream and the processor.
+2. Include Spring Web on the application's compile and runtime classpaths.
    Spring Boot 3.5 applications with `spring-boot-starter-web` already have it.
-4. Annotate the request record.
+3. Annotate the request record.
 
 ```java
 package example;
@@ -142,15 +139,13 @@ public class Orders {
 
 ### Configure the application
 
-1. Build the modules from the repository root with `mvn -pl jjson-processor -am -Dgpg.skip=true install`.
-   The released 13.1.0 processor does not contain this annotation.
-2. Use the [Maven](#maven-configuration) or [Gradle](#gradle-configuration) example below.
-   Set the JJSON version to the version you installed for both Stream and the processor.
-3. Include the Jakarta REST API on the application compile classpath.
+1. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
+   Use version 13.2.0 for Stream and the processor.
+2. Include the Jakarta REST API on the application compile classpath.
    If your application server supplies the API, use `jakarta.ws.rs:jakarta.ws.rs-api:3.1.0`
    with Maven scope `provided` or Gradle `compileOnly`. A framework such as Quarkus REST
    can supply the API and implementation together.
-4. Enable provider discovery or register `OrderBodyReader.class` with your Jakarta REST application.
+3. Enable provider discovery or register `OrderBodyReader.class` with your Jakarta REST application.
    Use a clean build after removing the annotation if the build tool retains generated files.
 
 The provider accepts the exact record type and `application/json` with optional parameters.
@@ -284,7 +279,7 @@ Specify the processor version in both places.
 
 ```xml
 <properties>
-    <jjson.version>13.1.0</jjson.version>
+    <jjson.version>13.2.0</jjson.version>
     <maven.compiler.release>17</maven.compiler.release>
 </properties>
 <dependencies>
@@ -337,7 +332,7 @@ repositories {
     mavenCentral()
 }
 
-def jjsonVersion = '13.1.0'
+def jjsonVersion = '13.2.0'
 dependencies {
     implementation "de.grobmeier.json:jjson-stream:$jjsonVersion"
     compileOnly "de.grobmeier.json:jjson-processor:$jjsonVersion"
