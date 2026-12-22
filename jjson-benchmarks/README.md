@@ -40,6 +40,7 @@ Run this comparison after the benchmark build. It needs no external files.
 ```bash
 bash jjson-benchmarks/run.sh 'benchmark.RecordReaders.*'
 bash jjson-benchmarks/run.sh 'benchmark.NestedRecordReaders.*'
+bash jjson-benchmarks/run.sh 'benchmark.UpdateReaders.*'
 ```
 
 Each operation reads one preloaded UTF-8 object and returns one record.
@@ -55,7 +56,14 @@ one synthetic document with metadata and 64 components. Each component has a
 reference and a list of tags. Every fourth list is empty. The readers skip
 licence details. Setup checks the metadata, references and tags against the
 expected document. The benchmark reports microseconds and allocated bytes
-per document. Both comparisons exclude compilation and file I/O.
+per document.
+
+The [update comparison](src/main/java/benchmark/UpdateReaders.java) measures
+four inputs separately. The `tags` key is absent or contains null, an empty list
+or a two-item list. Both readers return a `JsonField<List<String>>` for that key.
+Setup checks the presence flag and value before timing. The benchmark reports
+nanoseconds and allocated bytes per update. All three comparisons exclude
+compilation and file I/O.
 
 ## Product arrays
 

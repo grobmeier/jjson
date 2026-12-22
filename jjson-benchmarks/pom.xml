@@ -92,6 +92,14 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>update</id>
+                        <goals><goal>generate</goal></goals>
+                        <configuration>
+                            <schema>${project.basedir}/src/main/schema/update.json</schema>
+                            <readerClass>UpdateSchemaReader</readerClass>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>component-array</id>
                         <goals><goal>generate</goal></goals>
                         <configuration>
