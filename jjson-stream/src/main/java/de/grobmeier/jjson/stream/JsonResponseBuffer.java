@@ -19,12 +19,15 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Map;
 
 /**
  * Encoding support for generated record writers. Each instance buffers one
  * document. The processor checks the record graph and nesting depth at compile time.
  */
 public abstract class JsonResponseBuffer extends Utf8Output {
+    private int depth;
+
     /** Create a response with the default value limits and a separate byte limit. */
     protected JsonResponseBuffer(int maxBytes, int hint) {
         super(responseLimits(maxBytes));
@@ -45,16 +48,21 @@ public abstract class JsonResponseBuffer extends Utf8Output {
     }
 
     /** Start a record. */
-    protected final void beginObject() { put('{'); }
+    protected final void beginObject() { put('{'); depth++; }
 
     /** Finish a record. */
-    protected final void endObject() { put('}'); }
+    protected final void endObject() { put('}'); depth--; }
 
     /** Start a list. */
-    protected final void beginArray() { put('['); }
+    protected final void beginArray() { put('['); depth++; }
 
     /** Finish a list. */
-    protected final void endArray() { put(']'); }
+    protected final void endArray() { put(']'); depth--; }
+
+    /** Append a JSON object within the current document's byte and nesting limits. */
+    protected final void dynamicObject(Map<String, Object> value) {
+        DynamicWriter.append(this, value, depth);
+    }
 
     /** Emit the next property name. Count only the properties present in this record. */
     protected final void property(int index, String name) {

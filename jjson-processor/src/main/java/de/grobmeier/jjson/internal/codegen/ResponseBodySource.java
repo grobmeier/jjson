@@ -34,14 +34,32 @@ final class ResponseBodySource {
     }
 
     static String encoder(Contract contract, int maxBytes) {
-        return new ResponseBodySource(contract).emit(maxBytes);
+        return new ResponseBodySource(contract).emit(maxBytes, null);
     }
 
-    private String emit(int maxBytes) {
+    static String forList(Contract contract, int maxBytes, int maxItems) {
+        return "    private volatile int capacity = 256;\n" + new ResponseBodySource(contract).emit(maxBytes, maxItems);
+    }
+
+    private String emit(int maxBytes, Integer maxItems) {
         line(1, "private static final class ResponseBody extends de.grobmeier.jjson.stream.JsonResponseBuffer {");
-        line(2, "ResponseBody(" + contract.root().javaType() + " value, int capacity) {");
+        String type = contract.root().javaType();
+        String input = maxItems == null ? type : "java.util.List<" + type + ">";
+        line(2, "ResponseBody(" + input + " value, int capacity) {");
         line(3, "super(" + maxBytes + ", capacity);");
-        writeValue(contract.root(), "value", 3);
+        if (maxItems == null) {
+            writeValue(contract.root(), "value", 3);
+        } else {
+            line(3, "beginArray();");
+            line(3, "int index = 0;");
+            line(3, "for (var item : value) {");
+            line(4, "if (index >= " + maxItems + ") throw new IllegalArgumentException(\"Too many items\");");
+            line(4, "element(index++);");
+            line(4, "java.util.Objects.requireNonNull(item);");
+            writeValue(contract.root(), "item", 4);
+            line(3, "}");
+            line(3, "endArray();");
+        }
         line(2, "}");
         for (Shape shape : contract.objects().values()) {
             code.append('\n');
@@ -135,7 +153,7 @@ final class ResponseBodySource {
             }
             case INT32, INTEGER -> line(level, "integer(" + value + ");");
             case BOOLEAN, STRING, NUMBER -> line(level, "scalar(" + value + ");");
-            case MAP -> throw new IllegalArgumentException("Record components cannot be maps.");
+            case MAP -> line(level, "dynamicObject(" + value + ");");
         }
     }
 

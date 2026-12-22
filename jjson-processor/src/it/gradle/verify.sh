@@ -150,4 +150,32 @@ build compileJava
 test -s "$classes/BomReader.class"
 test ! -e "$generated/BomHttpMessageConverter.java"
 test ! -e "$classes/BomHttpMessageConverter.class"
-echo "Gradle reader checks passed."
+# Generate and remove the typed list converter independently of the single-record converter.
+sed 's/^@GenerateJsonReader$/@GenerateJsonReader @de.grobmeier.jjson.annotation.SpringMvcListWriter(maxItems=50)/' \
+    "$fixture/original.java.txt" > "$model"
+build compileJava
+test -s "$classes/BomListHttpMessageConverter.class"
+test ! -e "$classes/BomHttpMessageConverter.class"
+cp "$fixture/original.java.txt" "$model"
+cat > "$sources/Feed.java" <<'EOF'
+package example;
+import de.grobmeier.jjson.annotation.*;
+public class Feed {
+    @SpringMvcWriter public record Page(java.util.List<Row> items) {}
+    public record Row(@JsonDynamicObject java.util.Map<String, Object> message) {}
+}
+EOF
+build compileJava
+test ! -e "$classes/BomListHttpMessageConverter.class"
+test ! -e "$generated/BomListHttpMessageConverter.java"
+test -s "$classes/Feed_PageHttpMessageConverter.class"
+grep -q 'dynamicObject(' "$generated/Feed_PageHttpMessageConverter.java"
+sed 's/@JsonDynamicObject java.util.Map<String, Object>/String/' "$sources/Feed.java" > "$fixture/typed.txt"
+cp "$fixture/typed.txt" "$sources/Feed.java"
+build compileJava
+if grep -q 'dynamicObject(' "$generated/Feed_PageHttpMessageConverter.java"; then exit 1; fi
+rm "$sources/Feed.java"
+build compileJava
+test ! -e "$classes/Feed_PageHttpMessageConverter.class"
+test ! -e "$generated/Feed_PageHttpMessageConverter.java"
+echo "Gradle reader and writer checks passed."

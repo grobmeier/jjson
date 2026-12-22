@@ -69,6 +69,56 @@ A null root, invalid component, runtime exception from an accessor or exceeded l
 `writeTo` leaves the stream open and does not flush it. An I/O failure during the final write
 can leave partial output and propagates as `IOException`.
 
+## Typed list responses in Spring MVC
+
+Use matching source builds of Stream and the processor for `@SpringMvcListWriter` and
+`@JsonDynamicObject`. These annotations are absent from 13.4.0.
+
+```java
+@SpringMvcListWriter(maxItems = 50, maxBytes = 1_048_576)
+public record Feedback(int id, @JsonNullable String comment) {}
+```
+
+Register `new FeedbackListHttpMessageConverter()` before other JSON converters.
+Return `List<Feedback>` from the controller. An empty list produces `[]`.
+JJSON checks the declared element type even when the list is empty.
+Raw lists, wildcards, unresolved type variables and other element types stay with other converters.
+Use `@SpringMvcWriter` and a separate converter for single records.
+
+The default limits are 65,536 items and 1 MiB per array. Set `maxItems` from 0 to 65,536.
+The byte count includes brackets, commas and escapes. The root array counts toward the depth limit.
+A null or mistyped element fails the whole response. See [HTTP responses](#http-responses) for media types and error handling.
+
+## Dynamic object components
+
+Use `@JsonDynamicObject` to include one JSON object under its own key.
+Declare exactly `Map<String, Object>`. Apply `@JsonNullable` if the map itself can be null.
+
+```java
+public class Feed {
+    @SpringMvcWriter
+    public record Page(List<Item> items, @JsonNullable Integer nextBeforeId) {}
+
+    public record Item(@JsonNullable String name,
+                       @JsonDynamicObject Map<String, Object> message) {}
+}
+```
+
+Register `new Feed_PageHttpMessageConverter()` for a controller that returns `Feed.Page`.
+Only Spring MVC single-record writers can use a public member record as the root.
+Declare it directly inside a public, non-generic top-level class.
+
+Standalone, Spring MVC and Jakarta REST writers support dynamic components.
+Keep these components out of generated readers. Only [JSON values](../jjson-stream/README.md#dynamic-json)
+are allowed. All keys must be strings. The writer preserves iteration order and explicit nulls.
+It rejects duplicate keys, cycles, unsupported numbers and arbitrary beans. It never searches for getters.
+Select only fields that the client may see, including the contents of dynamic objects.
+
+The enclosing writer sets one byte limit for the entire document. The depth limit of 128 includes
+typed records, arrays and dynamic containers. The [Stream limits](../jjson-stream/README.md#document-limits)
+also apply to each string, key, number and container. A validation failure sends no body bytes.
+An I/O error can interrupt the final write.
+
 ## Spring MVC request bodies
 
 Use `@SpringMvcReader` with `@GenerateJsonReader` to generate both `OrderReader` and
@@ -564,6 +614,7 @@ without this extra input on Gradle 9.8.1.
 ## Record and input rules
 
 - Declare a public, top-level root record in a named package.
+  A [Spring response](#dynamic-object-components) can also use a public member record as its root.
   Child records can be public top-level records or public member records inside public types.
   A top-level child can also request its own reader with `@GenerateJsonReader`.
   Use no type parameters on records.

@@ -34,6 +34,7 @@ final class DynamicWriter extends Utf8Output {
     private String[] recentKeys;
     private int[] keyOffsets;
     private Frame[] stack = new Frame[4];
+    private int ancestors;
     private int depth;
 
     // Reuse a frame for sibling nodes, including objects in long lists.
@@ -74,6 +75,17 @@ final class DynamicWriter extends Utf8Output {
         super(config);
         this.indented = indented;
         this.registry = registry;
+    }
+
+    // Encode directly into the parent buffer. Never use application mappings for a dynamic property.
+    static void append(Utf8Output parent, Map<String, Object> value, int ancestors) {
+        var writer = new DynamicWriter(parent.config);
+        writer.ancestors = ancestors;
+        writer.output = parent.output;
+        writer.size = parent.size;
+        writer.render(value);
+        parent.output = writer.output;
+        parent.size = writer.size;
     }
 
     byte[] encode(Object root) {
@@ -154,7 +166,7 @@ final class DynamicWriter extends Utf8Output {
             if (fields == null && !(item instanceof Map<?, ?> || item instanceof List<?>)) {
                 throw new IllegalArgumentException("Unsupported JSON value type");
             }
-            if (depth >= config.limits().maxDepth()) {
+            if (ancestors + depth >= config.limits().maxDepth()) {
                 throw new IllegalArgumentException("Maximum nesting depth exceeded");
             }
             for (int i = 0; i < depth; i++) {

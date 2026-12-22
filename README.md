@@ -128,6 +128,11 @@ The [response writers](jjson-processor/README.md#http-responses) require the
 13.4.0 processor and Stream runtime. Use a separate response record when
 the request contains private fields. JJSON ignores Jackson annotations.
 
+For [typed list responses](jjson-processor/README.md#typed-list-responses-in-spring-mvc),
+register the generated list converter for a specific element record.
+Use [dynamic object components](jjson-processor/README.md#dynamic-object-components) for JSON maps inside typed responses.
+Both features require matching source builds of the processor and Stream.
+
 Use [`@JsonOptional` and `@JsonNullable`](jjson-processor/README.md#optional-and-nullable-components)
 to permit missing keys and explicit nulls independently. Use `JsonField<T>` to distinguish them in an update.
 

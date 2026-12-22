@@ -16,6 +16,7 @@
 package de.grobmeier.jjson.internal.codegen;
 
 import de.grobmeier.jjson.annotation.GenerateJsonWriter;
+import de.grobmeier.jjson.stream.DynamicJson;
 import de.grobmeier.jjson.stream.JsonField;
 import de.grobmeier.jjson.stream.JsonReadException;
 import de.grobmeier.jjson.stream.JsonReadLimits;
@@ -25,12 +26,15 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -279,5 +283,104 @@ public class RecordWriterTest {
         }
         compile(temporary.newFolder().toPath(),
                 "@GenerateJsonWriter public record Item(@JsonIntegerToken(min=3,max=2) long id) {}", null, "min");
+    }
+
+    @Test
+    public void dynamicObjectsKeepJsonValuesAndRejectUnmappedObjects() throws Exception {
+        try (var f = fixture("""
+                import java.util.Map;
+                @GenerateJsonWriter public record Item(
+                        @JsonName("payload") @JsonDynamicObject Map<String, Object> data,
+                        @JsonOptional @JsonDynamicObject Map<String, Object> omitted,
+                        @JsonNullable @JsonDynamicObject Map<String, Object> note) {}
+                """)) {
+            var data = new LinkedHashMap<String, Object>();
+            data.put("empty", null);
+            var shared = Arrays.asList(true, null, new BigDecimal("2.50"), new BigInteger("9223372036854775808"));
+            data.put("a", shared);
+            data.put("b", shared);
+            data.put("emoji🚲", "<\"");
+            String expected = "{\"payload\":" + new String(DynamicJson.DEFAULT.write(data), UTF_8) + ",\"note\":null}";
+            assertEquals(expected, f.text(f.item(data, null, null)));
+            f.invalid(f.item(null, null, null));
+            var duplicate = new java.util.IdentityHashMap<String, Object>();
+            duplicate.put(new String("x"), 1);
+            duplicate.put(new String("x"), 2);
+            var cycle = new LinkedHashMap<String, Object>();
+            cycle.put("self", cycle);
+            Object bean = new Object() {
+                public String getHidden() { throw new AssertionError("Getter called"); }
+                @Override public String toString() { throw new AssertionError("Unmapped value converted"); }
+            };
+            for (var bad : List.of(duplicate, cycle, Map.of(1, "key"), Map.of("a", List.of(bean)),
+                    Map.of("number", Double.NaN), Map.of("key", "\ud800"), Map.of("\ud800", 0))) {
+                f.invalid(f.item(data, null, bad));
+            }
+        }
+    }
+
+    @Test
+    public void dynamicObjectsShareDocumentAndDepthLimits() throws Exception {
+        String model = """
+                import java.util.Map;
+                @GenerateJsonWriter public record Item(java.util.List<Child> items) {
+                    public record Child(@JsonDynamicObject Map<String, Object> data) {}
+                }
+                """;
+        try (var f = fixture(model)) {
+            var child = f.loadClass("example.Item$Child").getConstructors()[0];
+            // Root, array, child record and dynamic map occupy four levels.
+            Object value = 0;
+            for (int i = 0; i < 124; i++) value = List.of(value);
+            f.bytes(f.item(List.of(child.newInstance(Map.of("k", value)))));
+            f.invalid(f.item(List.of(child.newInstance(Map.of("k", List.of(value))))));
+        }
+        try (var f = fixture(model.replace("@GenerateJsonWriter", "@GenerateJsonWriter(maxBytes=65)"))) {
+            var child = f.loadClass("example.Item$Child").getConstructors()[0];
+            var left = child.newInstance(Map.of("v", "🚲"));
+            var right = child.newInstance(Map.of("v", ""));
+            int extra = 65 - f.bytes(f.item(List.of(left, right))).length;
+            assertEquals(65, f.bytes(f.item(List.of(left, child.newInstance(Map.of("v", "x".repeat(extra)))))).length);
+            f.invalid(f.item(List.of(left, child.newInstance(Map.of("v", "x".repeat(extra + 1))))));
+        }
+    }
+
+    @Test
+    public void dynamicObjectsEnforceEachStreamLimit() throws Exception {
+        try (var f = fixture("""
+                import java.util.Map;
+                @GenerateJsonWriter public record Item(@JsonDynamicObject Map<String,Object> value) {}
+                """)) {
+            String full = "x".repeat(262144);
+            f.bytes(f.item(Map.of(full, full)));
+            f.invalid(f.item(Map.of(full + "x", 0)));
+            f.invalid(f.item(Map.of("x", full + "x")));
+            f.bytes(f.item(Map.of("n", BigInteger.TEN.pow(1023))));
+            f.invalid(f.item(Map.of("n", BigInteger.TEN.pow(1024))));
+            f.bytes(f.item(Map.of("a", java.util.Collections.nCopies(65536, 0))));
+            f.invalid(f.item(Map.of("a", java.util.Collections.nCopies(65537, 0))));
+            var data = new LinkedHashMap<String, Object>();
+            for (int i = 0; i < 65536; i++) data.put(String.valueOf(i), i);
+            f.bytes(f.item(data));
+            data.put("extra", 0);
+            f.invalid(f.item(data));
+        }
+    }
+
+    @Test
+    public void dynamicObjectsRequireAnExplicitWriteOnlyMap() throws Exception {
+        for (String type : List.of("Map", "Map<String,?>", "Map<String,String>", "Map<Integer,Object>",
+                "java.util.HashMap<String,Object>", "Object")) {
+            compile(temporary.newFolder().toPath(),
+                    "import java.util.Map; @GenerateJsonWriter public record Item(@JsonDynamicObject "
+                            + type + " data) {}", null, "Map<String, Object>");
+        }
+        compile(temporary.newFolder().toPath(), """
+                @GenerateJsonReader @GenerateJsonWriter public record Item(Child child) {
+                    public record Child(@JsonDynamicObject java.util.Map<String, Object> data) {}
+                }
+                """, null, "only in writer graphs");
+        compile(temporary.newFolder().toPath(),
+                "@GenerateJsonWriter public record Item(java.util.Map<String, Object> data) {}", null, "Unsupported");
     }
 }

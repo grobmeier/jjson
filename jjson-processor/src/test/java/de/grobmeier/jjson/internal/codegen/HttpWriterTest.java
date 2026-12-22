@@ -38,6 +38,7 @@ import org.junit.rules.TemporaryFolder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpOutputMessage;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.GenericHttpMessageConverter;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.HttpMessageNotWritableException;
 
@@ -425,5 +426,124 @@ public class HttpWriterTest {
                 assertEquals(0, output.size());
             }
         }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void listWriterRequiresTheExactDeclaredTypeEvenForEmptyLists() throws Exception {
+        try (var f = fixture("""
+                import java.util.List;
+                @SpringMvcListWriter(maxItems=2, maxBytes=19)
+                public record Item(int n) {
+                    public List<Item> items() { return null; }
+                    public List<String> others() { return null; }
+                    public List<? extends Item> wildcard() { return null; }
+                    public <T> List<T> generic() { return null; }
+                    public java.util.Collection<Item> collection() { return null; }
+                }
+                """)) {
+            var mvc = (GenericHttpMessageConverter<Object>) f.loadClass("example.ItemListHttpMessageConverter")
+                    .getConstructor().newInstance();
+            assertThrows(ClassNotFoundException.class, () -> f.loadClass("example.ItemHttpMessageConverter"));
+            var type = f.type.getMethod("items").getGenericReturnType();
+            assertTrue(mvc.canWrite(type, List.of().getClass(), null));
+            assertTrue(mvc.canWrite(type, java.util.ArrayList.class, MediaType.APPLICATION_JSON));
+            assertFalse(mvc.canWrite(type, Object.class, null));
+            assertFalse(mvc.canWrite(List.class, null));
+            assertEquals(List.of(MediaType.APPLICATION_JSON), mvc.getSupportedMediaTypes(List.of().getClass()));
+            assertTrue(mvc.getSupportedMediaTypes(String.class).isEmpty());
+            assertFalse(mvc.canWrite(List.class, List.class, null));
+            assertFalse(mvc.canWrite(null, List.class, null));
+            assertFalse(mvc.canRead(type, null, MediaType.APPLICATION_JSON));
+            assertFalse(mvc.canWrite(type, List.class, MediaType.parseMediaType("application/json;charset=UTF-16")));
+            assertFalse(mvc.canWrite(type, List.class, MediaType.parseMediaType("application/vnd.test+json")));
+            for (String method : List.of("others", "wildcard", "generic", "collection")) {
+                assertFalse(mvc.canWrite(f.type.getMethod(method).getGenericReturnType(), List.class, null));
+            }
+            var empty = new Output();
+            mvc.write(List.of(), type, null, empty);
+            assertEquals("[]", empty.toString(UTF_8));
+            var exact = new Output();
+            Object a = f.item(1);
+            mvc.write(List.of(a, f.item(222)), type, null, exact);
+            assertEquals("[{\"n\":1},{\"n\":222}]", exact.toString(UTF_8));
+            for (var bad : List.of(List.of(a, f.item(2222)), List.of(a, "wrong"), Arrays.asList(a, null))) {
+                var out = new Output();
+                var ex = assertThrows(HttpMessageNotWritableException.class, () -> mvc.write(bad, type, null, out));
+                assertNull(ex.getCause());
+                assertFalse(out.opened);
+                assertEquals(0, out.size());
+            }
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void listItemLimitIsIndependentOfTheSingleRecordWriter() throws Exception {
+        try (var f = fixture("""
+                @SpringMvcListWriter(maxItems=1) @SpringMvcWriter
+                public record Item(int n) {
+                    public java.util.List<Item> items() { return null; }
+                }
+                """)) {
+            assertTrue(f.spring().canWrite(f.type, null));
+            var mvc = (GenericHttpMessageConverter<Object>) f.loadClass("example.ItemListHttpMessageConverter")
+                    .getConstructor().newInstance();
+            var type = f.type.getMethod("items").getGenericReturnType();
+            var out = new Output();
+            assertThrows(HttpMessageNotWritableException.class, () ->
+                    mvc.write(List.of(f.item(1), f.item(2)), type, null, out));
+            assertFalse(out.opened);
+        }
+        for (int limit : new int[]{-1, 65537}) {
+            compile(temporary.newFolder().toPath(), "@SpringMvcListWriter(maxItems=" + limit
+                    + ") public record Item(int id) {}", null, "maxItems");
+        }
+    }
+
+    @Test
+    public void dynamicObjectsRespectHttpBoundariesAndNeverExposeBeans() throws Exception {
+        try (var f = fixture("""
+                @SpringMvcWriter @JakartaRestWriter
+                public record Item(@JsonDynamicObject java.util.Map<String,Object> data) {}
+                """)) {
+            var mvc = f.spring();
+            var jakarta = f.jakarta();
+            var good = f.item(java.util.Map.of("x", List.of(1, 2)));
+            var first = new Output();
+            var second = new Output();
+            mvc.write(good, null, first);
+            jakarta.writeTo(good, f.type, f.type, null, null, null, second);
+            assertEquals("{\"data\":{\"x\":[1,2]}}", first.toString(UTF_8));
+            assertArrayEquals(first.toByteArray(), second.toByteArray());
+            var invalid = f.item(java.util.Map.of("x", List.of(1, new Object())));
+            invalid(mvc, invalid);
+            var rejected = new Output();
+            assertThrows(InternalServerErrorException.class, () ->
+                    jakarta.writeTo(invalid, f.type, f.type, null, null, null, rejected));
+            assertEquals(0, rejected.size());
+        }
+    }
+
+    @Test
+    public void onlySpringOutputAllowsPublicMemberRootsAndRespectsSourceOwnership() throws Exception {
+        String model = "public class Item { @SpringMvcWriter public record Page(int id) {} }";
+        var root = temporary.newFolder().toPath();
+        compile(root, model, null, null);
+        var source = root.resolve("example/Item_PageHttpMessageConverter.java");
+        assertTrue(Files.readString(source).contains("example.Item.Page"));
+        Files.writeString(source, "// application");
+        compile(root, model, null, "already exists");
+        assertEquals("// application", Files.readString(source));
+        for (String invalid : List.of(model.replace("class Item", "class Item<T>"), model.replace("public class", "class"),
+                model.replace("@SpringMvcWriter", "@SpringMvcListWriter"),
+                model.replace("@SpringMvcWriter", "@SpringMvcWriter @GenerateJsonReader"),
+                model.replace("public record", "private record"))) {
+            compile(temporary.newFolder().toPath(), invalid, null, "top-level");
+        }
+        var list = root.resolve("example/ItemListHttpMessageConverter.java");
+        Files.writeString(list, "// application");
+        compile(root, "@SpringMvcListWriter public record Item(int id) {}", null, "already exists");
+        assertEquals("// application", Files.readString(list));
     }
 }
