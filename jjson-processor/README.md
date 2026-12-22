@@ -31,6 +31,76 @@ System.out.println(component.reference()); // c1
 The reader calls your canonical constructor directly in component order.
 Exceptions from that constructor propagate unchanged. The reader uses no reflection.
 
+## Jakarta REST request bodies
+
+Add `@JakartaRestReader` to a root record that already has `@GenerateJsonReader`.
+The compiler generates both `OrderReader` and `OrderBodyReader` in the same package.
+
+```java
+package example;
+
+import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.JakartaRestReader;
+
+@GenerateJsonReader
+@JakartaRestReader(maxBytes = 65_536)
+public record Order(String number) {}
+```
+
+The generated `@Provider` implements `jakarta.ws.rs.ext.MessageBodyReader<Order>`.
+Use the record directly as a request parameter.
+
+```java
+package example;
+
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+
+@Path("/orders")
+public class Orders {
+    @POST
+    @Consumes("application/json")
+    public String accept(Order order) {
+        return order.number();
+    }
+}
+```
+
+### Configure the application
+
+1. Build the modules from the repository root with `mvn -pl jjson-processor -am -Dgpg.skip=true install`.
+   The released 13.1.0 processor does not contain this annotation.
+2. Use the [Maven](#maven-configuration) or [Gradle](#gradle-configuration) example below.
+   Set the JJSON version to the version you installed for both Stream and the processor.
+3. Include the Jakarta REST API on the application compile classpath.
+   If your application server supplies the API, use `jakarta.ws.rs:jakarta.ws.rs-api:3.1.0`
+   with Maven scope `provided` or Gradle `compileOnly`. A framework such as Quarkus REST
+   can supply the API and implementation together.
+4. Enable provider discovery or register `OrderBodyReader.class` with your Jakarta REST application.
+   Use a clean build after removing the annotation if the build tool retains generated files.
+
+The provider accepts the exact record type and `application/json` with optional parameters.
+It expects UTF-8 bytes. It does not handle vendor media types or write responses.
+Registration affects every matching use of that type. Use a separate record to isolate one endpoint.
+Other records can continue to use Jackson.
+
+### Request limits and errors
+
+`@JakartaRestReader` defaults to 1 MiB (1,048,576 bytes). Set `maxBytes` from 1 to 2,147,483,646.
+Choose a limit that fits the application's memory budget for concurrent requests.
+The provider buffers the whole document. It checks a single Content-Length before allocating the array.
+For an unknown length, transfer encoding or content encoding, it reads at most one byte beyond the limit.
+Filters that transform the body must remove or update the length header.
+The provider leaves the stream open and uses the ordinary reader's JSON limits.
+
+| Condition | Result |
+| --- | --- |
+| Body exceeds the byte limit | HTTP 413 |
+| Invalid, repeated or mismatched Content-Length on the known-length path | HTTP 400 |
+| The reader throws `JsonReadException` | HTTP 400 with no parser details in the response |
+| Transport I/O failure | The provider propagates `IOException` |
+
 ## Nested records and lists
 
 Annotate the root record. The compiler generates one reader for the entire object.
@@ -202,7 +272,7 @@ dependencies {
 Run `gradle compileJava`. Gradle writes the reader under
 `build/generated/sources/annotationProcessor/java/main/`.
 Use `compileOnly` for the annotations and `annotationProcessor` to run the processor.
-Only Stream belongs on the runtime classpath.
+Ordinary generated readers need only Stream on the runtime classpath.
 
 ### Incremental builds
 
@@ -282,4 +352,4 @@ bash jjson-processor/src/it/gradle/verify.sh
 ```
 
 The script edits a temporary copy. It checks unchanged builds, shared children,
-alias and null rule changes, clean build parity and removal of obsolete readers.
+alias and null rule changes, clean build parity and removal of obsolete readers and Jakarta REST providers.

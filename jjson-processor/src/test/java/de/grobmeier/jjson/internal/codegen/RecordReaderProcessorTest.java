@@ -190,6 +190,28 @@ public class RecordReaderProcessorTest {
     }
 
     @Test
+    public void rejectsInvalidRestProviderDeclarationsBeforeWritingTheReader() throws IOException {
+        reject("package example;", "@JakartaRestReader public record Item(String name) {}",
+                "@GenerateJsonReader", 3);
+        for (String size : List.of("-1", "0", "Integer.MAX_VALUE")) {
+            reject("package example;", "@JakartaRestReader(maxBytes = " + size
+                    + ") @GenerateJsonReader public record Item(String name) {}", "maxBytes", 3);
+        }
+        reject("package example;", """
+                @GenerateJsonReader @JakartaRestReader public record Item(String name) {}
+                class ItemBodyReader {}
+                """, "example.ItemBodyReader", 3);
+        var root = temporary.newFolder().toPath();
+        var output = Files.createDirectories(root.resolve("example")).resolve("ItemBodyReader.java");
+        var handwritten = "package example; public class ItemBodyReader {}";
+        Files.writeString(output, handwritten);
+        reject(root, "package example;", "@GenerateJsonReader @JakartaRestReader public record Item(String name) {}",
+                "already exists", 3);
+        assertEquals(handwritten, Files.readString(output));
+        assertFalse(Files.exists(output.resolveSibling("ItemReader.java")));
+    }
+
+    @Test
     public void preservesAnExistingReader() throws IOException {
         reject("package example;", """
                 @GenerateJsonReader public record Item(String name) {}

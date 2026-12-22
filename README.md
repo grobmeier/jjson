@@ -69,7 +69,11 @@ public record Component(@JsonName("bom-ref") String reference, String name, Stri
 Call `ComponentReader.read(utf8)` to return your own `Component`.
 Use [Maven](jjson-processor/README.md#maven-configuration) or
 [Gradle](jjson-processor/README.md#gradle-configuration) to compile the reader.
-Child records can come from compiled dependencies. Only `jjson-stream` is required at runtime.
+Child records can come from compiled dependencies. Ordinary readers need only `jjson-stream` at runtime.
+
+For a Jakarta REST application, add [`@JakartaRestReader`](jjson-processor/README.md#jakarta-rest-request-bodies)
+to a selected root record to generate a request body provider. This option requires the
+processor from this source tree. Version 13.1.0 does not include it.
 
 Use [`@JsonOptional` and `@JsonNullable`](jjson-processor/README.md#optional-and-nullable-components)
 to permit missing keys and explicit nulls independently. Use `JsonField<T>` to distinguish them in an update.
