@@ -1,7 +1,7 @@
 # JJSON Codegen Maven Plugin
 
 This plugin generates records and readers from JSON schemas.
-For an existing flat record, use the [record processor](../jjson-processor/README.md).
+For existing Java records, including records with lists, use the [record processor](../jjson-processor/README.md).
 
 Use Java 17 and Maven 3.9.6 or later. Add [jjson-stream](../jjson-stream/README.md)
 as a dependency.
