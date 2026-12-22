@@ -50,11 +50,21 @@
                         <version>${jjson.version}</version>
                         <executions>
                             <execution>
+                                <id>component</id>
                                 <goals><goal>generate</goal></goals>
                                 <configuration>
                                     <schema>${project.basedir}/component.json</schema>
                                     <packageName>example</packageName>
                                     <readerClass>SchemaReader</readerClass>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>bom</id>
+                                <goals><goal>generate</goal></goals>
+                                <configuration>
+                                    <schema>${project.basedir}/bom.json</schema>
+                                    <packageName>example</packageName>
+                                    <readerClass>BomSchemaReader</readerClass>
                                 </configuration>
                             </execution>
                         </executions>
