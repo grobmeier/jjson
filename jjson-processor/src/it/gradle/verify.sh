@@ -88,4 +88,18 @@ EOF
 build clean run --args='items id required'
 sed 's/@JsonOptional @JsonNullable //' "$example/$child" > "model/$child"
 build run --args='items bom-ref required'
+# Use the API cached by the processor tests. The ordinary reader above needs no Jakarta classes.
+echo "dependencies { compileOnly 'jakarta.ws.rs:jakarta.ws.rs-api:3.1.0' }" >> build.gradle
+model="$sources/Bom.java"
+cp "$model" "$fixture/original.java.txt"
+sed 's/^@GenerateJsonReader$/@GenerateJsonReader @de.grobmeier.jjson.annotation.JakartaRestReader/' \
+    "$fixture/original.java.txt" > "$model"
+build compileJava
+test -s "$generated/BomBodyReader.java"
+test -s "$classes/BomBodyReader.class"
+cp "$fixture/original.java.txt" "$model"
+build compileJava
+test -s "$classes/BomReader.class"
+test ! -e "$generated/BomBodyReader.java"
+test ! -e "$classes/BomBodyReader.class"
 echo "Gradle reader checks passed."
