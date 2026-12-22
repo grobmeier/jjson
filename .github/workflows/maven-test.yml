@@ -45,6 +45,20 @@ jobs:
       - name: Compare record and schema readers in a standalone consumer
         run: bash jjson-processor/src/it/records/verify.sh
 
+      - name: Check incremental record generation with Gradle
+        if: matrix.java == 21
+        env:
+          GRADLE_VERSION: '9.8.1'
+          GRADLE_SHA256: dce76f55f8e251a3a1f130eb120f30b3d271de2b76c9b0729d316b5a1b6dc01f
+        run: |
+          archive="$RUNNER_TEMP/gradle-bin.zip"
+          curl --fail --location --retry 3 --output "$archive" \
+            "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+          echo "$GRADLE_SHA256  $archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          export GRADLE="$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin/gradle"
+          bash jjson-processor/src/it/gradle/verify.sh
+
       - name: Run a consumer compiled against Core 0.3.0 and Stream 12
         run: bash jjson-codegen-maven-plugin/src/it/compatibility/verify.sh
 
