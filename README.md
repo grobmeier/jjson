@@ -67,7 +67,9 @@ public record Component(@JsonName("bom-ref") String reference, String name, Stri
 ```
 
 Call `ComponentReader.read(utf8)` to return your own `Component`.
-Compile the root and its child records together. Only `jjson-stream` is required at runtime.
+Use [Maven](jjson-processor/README.md#maven-configuration) or
+[Gradle](jjson-processor/README.md#gradle-configuration) to compile the reader.
+Child records can come from compiled dependencies. Only `jjson-stream` is required at runtime.
 
 Use [`@JsonOptional` and `@JsonNullable`](jjson-processor/README.md#optional-and-nullable-components)
 to permit missing keys and explicit nulls independently. Use `JsonField<T>` to distinguish them in an update.
@@ -166,6 +168,9 @@ compiles against Core 0.3.0, Stream 12 and plugin 12. It runs that bytecode
 with the new libraries and checks the values and error location.
 The third compares record and schema readers on the same input. It runs without
 the processor on the application classpath.
+
+With Gradle 9.8.1 on your path, run `bash jjson-processor/src/it/gradle/verify.sh`
+to check [incremental builds](jjson-processor/README.md#incremental-builds).
 
 The `sbom-verifier` profile generates `target/bom.json` and `target/bom.xml`
 in the libraries, processor and plugin. SBOM Verifier checks completeness.

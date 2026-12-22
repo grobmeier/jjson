@@ -60,10 +60,10 @@ Bom bom = BomReader.read(utf8);
 System.out.println(bom.components().get(0).reference()); // c1
 ```
 
-Compile the root and all child records together. The compiler discards
-the JJSON annotations after compilation. The processor rejects binary-only
-children because it cannot recover their aliases or input rules.
-If an incremental build supplies only a compiled child, run `mvn clean compile`.
+The processor reads child records from Java source or compiled class files.
+The compiler stores all four JJSON annotations in class files with `CLASS` retention.
+Java reflection cannot see them. Rebuild models compiled with an earlier
+source-only snapshot once. Their old class files lack aliases and input rules.
 
 The reader passes immutable lists to canonical constructors. Empty arrays give
 empty lists. The reader preserves input order and repeated values.
@@ -181,6 +181,60 @@ Run `mvn clean compile`. Maven writes `ComponentReader.java` under
 are compile-time dependencies. The only JJSON runtime dependency is
 [jjson-stream](../jjson-stream/README.md).
 
+## Gradle configuration
+
+Run `mvn -Dgpg.skip=true clean install` from the JJSON repository root.
+Use the following Groovy configuration in your application's `build.gradle`.
+This example uses the local snapshot. The processor is absent from 13.0.0.
+
+```groovy
+plugins {
+    id 'java'
+}
+
+repositories {
+    mavenLocal()
+}
+
+def jjsonVersion = '13.0.1-SNAPSHOT'
+dependencies {
+    implementation "de.grobmeier.json:jjson-stream:$jjsonVersion"
+    compileOnly "de.grobmeier.json:jjson-processor:$jjsonVersion"
+    annotationProcessor "de.grobmeier.json:jjson-processor:$jjsonVersion"
+}
+```
+
+Run `gradle compileJava`. Gradle writes the reader under
+`build/generated/sources/annotationProcessor/java/main/`.
+Use `compileOnly` for the annotations and `annotationProcessor` to run the processor.
+Only Stream belongs on the runtime classpath.
+
+### Incremental builds
+
+JJSON registers an [aggregating processor](https://docs.gradle.org/current/userguide/java_plugin.html#sec:incremental_annotation_processing).
+Several readers can share a child. Gradle can regenerate all readers during an
+incremental build while it reuses unrelated classes. Run `gradle compileJava --info`
+to see which compilation mode Gradle used.
+
+If a separate module supplies only child records, give it the `compileOnly` dependency.
+Configure the processor in the module that declares the root.
+The processor reports component annotations it cannot associate with a root during compilation.
+
+**For separate model modules, use Gradle 9.8.1 or apply this workaround.**
+Gradle 8.14 can skip the consumer build when only a child annotation changes in a dependency.
+The old reader then uses stale JSON keys or validation rules.
+Add this input to the consumer's `build.gradle` to track the full classpath.
+
+```groovy
+tasks.named('compileJava') {
+    inputs.files(classpath).withPropertyName('recordMetadata').withNormalizer(ClasspathNormalizer)
+}
+```
+
+This can trigger a full consumer build when any dependency changes.
+The [Gradle example](src/it/gradle/verify.sh) checks a cross-module alias change
+without this extra input on Gradle 9.8.1.
+
 ## Record and input rules
 
 - Declare a public, top-level root record in a named package.
@@ -222,3 +276,13 @@ bash jjson-processor/src/it/records/verify.sh
 
 The [example](src/it/records/pom.xml) compiles without a schema and runs with Stream alone.
 The separate `compare` profile generates schema readers for the flat, nested and update comparisons.
+
+To run the [standalone Gradle example](src/it/gradle/build.gradle) and its rebuild checks, use Gradle 9.8.1.
+
+```bash
+gradle -p jjson-processor/src/it/gradle -PjjsonVersion=13.0.1-SNAPSHOT run
+bash jjson-processor/src/it/gradle/verify.sh
+```
+
+The script edits a temporary copy. It checks unchanged builds, shared children,
+alias and null rule changes, clean build parity and removal of obsolete readers.
