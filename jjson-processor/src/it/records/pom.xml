@@ -67,6 +67,15 @@
                                     <readerClass>BomSchemaReader</readerClass>
                                 </configuration>
                             </execution>
+                            <execution>
+                                <id>update</id>
+                                <goals><goal>generate</goal></goals>
+                                <configuration>
+                                    <schema>${project.basedir}/update.json</schema>
+                                    <packageName>example</packageName>
+                                    <readerClass>UpdateSchemaReader</readerClass>
+                                </configuration>
+                            </execution>
                         </executions>
                     </plugin>
                 </plugins>
