@@ -16,7 +16,7 @@ This software was originally developed for
 - [jjson-bom](jjson-bom/README.md) aligns the versions of the two Java libraries.
 - [jjson](jjson/README.md) contains the core JSON model and annotation mapper.
 - [jjson-stream](jjson-stream/README.md) is the dependency-free Java 17 runtime
-  for generated readers.
+  for generated readers, dynamic JSON and explicit output mappings.
 - [jjson-processor](jjson-processor/README.md) generates readers for existing
   Java records at compile time. It requires Java 17 or later.
 - [jjson-codegen-maven-plugin](jjson-codegen-maven-plugin/README.md) generates
@@ -32,7 +32,7 @@ Starting with 13.0.0, Core, Stream, the Maven plugin and the BOM share one
 version. Earlier releases used 0.3.0 for Core and 12 for Stream and the
 plugin. The group ID, artifact IDs and Java packages stay the same.
 
-Use version `13.2.0` for all JJSON dependencies and build tools.
+Use version `13.3.0` for all JJSON dependencies and build tools.
 The [BOM](jjson-bom/README.md) manages Core and Stream. Specify the version
 of the record processor or Maven plugin separately.
 
@@ -42,7 +42,7 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>13.2.0</version>
+  <version>13.3.0</version>
 </dependency>
 ```
 
@@ -57,6 +57,30 @@ When upgrading from 0.2.0, pass unescaped Java strings and keys to the
 object model. Check [numeric setters](jjson/README.md#numeric-properties)
 and [number formats](jjson/README.md#decoding-and-escaping) before upgrading.
 The legacy `jjson-struts2` adapter ended with version `0.0.12`.
+
+## Read dynamic JSON and write selected fields
+
+Use [DynamicJson](jjson-stream/README.md#dynamic-json) when an object has variable keys.
+The only dependency is `jjson-stream`. You can also register the exact fields to write from a record or bean.
+
+~~~java
+import de.grobmeier.jjson.stream.DynamicJson;
+import de.grobmeier.jjson.stream.JsonOutputs;
+
+record Item(String name, String internalId) {}
+
+var json = DynamicJson.DEFAULT;
+var model = json.readObject(utf8);
+model.put("item", new Item("example", "local"));
+var output = JsonOutputs.builder(json)
+        .register(Item.class, f -> f.field("title", Item::name))
+        .build();
+byte[] response = output.write(model);
+~~~
+
+The item contains only `title`. The writer emits all entries of the surrounding map.
+Call `output.pretty().write(model)` to indent the response. Both formats buffer the whole document.
+The [default byte limit](jjson-stream/README.md#document-limits) is 1 MiB.
 
 ## Generated readers
 

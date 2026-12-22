@@ -37,7 +37,7 @@ Use `@SpringMvcReader` with `@GenerateJsonReader` to generate both `OrderReader`
 `OrderHttpMessageConverter`. The converter reads requests for this record only.
 
 1. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
-   Use version 13.2.0 for Stream and the processor.
+   Use version 13.3.0 for Stream and the processor.
 2. Include Spring Web on the application's compile and runtime classpaths.
    Spring Boot 3.5 applications with `spring-boot-starter-web` already have it.
 3. Annotate the request record.
@@ -140,7 +140,7 @@ public class Orders {
 ### Configure the application
 
 1. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
-   Use version 13.2.0 for Stream and the processor.
+   Use version 13.3.0 for Stream and the processor.
 2. Include the Jakarta REST API on the application compile classpath.
    If your application server supplies the API, use `jakarta.ws.rs:jakarta.ws.rs-api:3.1.0`
    with Maven scope `provided` or Gradle `compileOnly`. A framework such as Quarkus REST
@@ -228,9 +228,23 @@ The annotations apply independently to the component that declares them.
 | `@JsonOptional @JsonNullable String name` | Java null | Java null |
 
 These rules apply to reference types, including records and lists.
-Use `Long` or `Boolean` for annotated numeric or boolean primitives.
+Use `Integer`, `Long` or `Boolean` for optional or nullable integer and boolean fields.
 The reader preserves zero and false. It supplies no default value.
 List elements and the root object must always be non-null.
+
+### Choose the integer type
+
+~~~java
+@GenerateJsonReader
+public record Period(@JsonOptional @JsonNullable Integer month) {}
+~~~
+
+`Integer` accepts signed 32-bit JSON integer tokens. For `month`, both an absent key and an explicit null produce Java null.
+A value of `2.0` or `2e0` produces `TYPE` at `/month`. A value of `2147483648` produces `INTEGER_RANGE` at `/month`.
+Check application rules such as the valid months separately.
+
+Use `Long` or `long` for signed 64-bit values. These types continue to accept `2.0` and `2e0` because their values are exact integers.
+Use `BigDecimal` when you need fractional values or decimal scale. Primitive `int` is unsupported.
 
 ### Track changes with JsonField
 
@@ -279,7 +293,7 @@ Specify the processor version in both places.
 
 ```xml
 <properties>
-    <jjson.version>13.2.0</jjson.version>
+    <jjson.version>13.3.0</jjson.version>
     <maven.compiler.release>17</maven.compiler.release>
 </properties>
 <dependencies>
@@ -332,7 +346,7 @@ repositories {
     mavenCentral()
 }
 
-def jjsonVersion = '13.2.0'
+def jjsonVersion = '13.3.0'
 dependencies {
     implementation "de.grobmeier.json:jjson-stream:$jjsonVersion"
     compileOnly "de.grobmeier.json:jjson-processor:$jjsonVersion"
@@ -377,10 +391,10 @@ without this extra input on Gradle 9.8.1.
   Child records can be public top-level records or public member records inside public types.
   A top-level child can also request its own reader with `@GenerateJsonReader`.
   Use no type parameters on records.
-- Use `String`, `boolean`, `Boolean`, `long`, `Long` or `java.math.BigDecimal`.
-  Integers must fit in a signed 64-bit value. Decimal values retain their scale.
+- Use `String`, `boolean`, `Boolean`, `Integer`, `long`, `Long` or `java.math.BigDecimal`.
+  See [integer type rules](#choose-the-integer-type). Decimal values retain their scale.
 - Use `java.util.List<T>` for arrays. Each item must be a record, `String`, `Boolean`,
-  `Long` or `BigDecimal`. A record inside a list can contain lists.
+  `Integer`, `Long` or `BigDecimal`. A record inside a list can contain lists.
   The processor rejects raw lists, wildcards, lists of lists, other collections and Java arrays.
 - Each record and list counts as one container. The processor rejects recursive types
   and paths longer than 128 containers. You can set a lower limit when reading.

@@ -6,6 +6,9 @@ Configure either generator at build time and add
 `de.grobmeier.json:jjson-stream` as an application dependency.
 The [JJSON BOM](../jjson-bom/README.md) manages the runtime version.
 Use the same version for the generator.
+For [dynamic JSON](#dynamic-json) or [explicit output mappings](#explicit-output-mappings), use Stream alone.
+
+## Generated readers
 
 Call the generated reader's `read(byte[])` method with UTF-8 JSON. An object
 with fixed fields returns a typed record. A [dictionary](../jjson-codegen-maven-plugin/README.md#dynamic-maps)
@@ -21,12 +24,12 @@ the input included the key. A missing key and an explicit null both
 return null from `map.get(key)`.
 
 Use matching plugin and runtime versions when you regenerate a reader.
-The 13.2.0 runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
+The 13.3.0 runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
 for generated readers. Older generated readers still use the existing scanner.
 
 ## Stream a root array
 
-Regenerate a root-array reader with the 13.2.0 plugin and use the
+Regenerate a root-array reader with the 13.3.0 plugin and use the
 matching runtime. The generated reader takes a UTF-8 `InputStream` and a
 `Consumer` of the same item type as `read(byte[])`. This example uses the
 [scores contract](../jjson-codegen-maven-plugin/src/it/projection/src/main/schema/scores.json).
@@ -101,7 +104,7 @@ for (var path : paths) {
 `de.grobmeier.jjson.stream.JsonArraySession<Long>` with the default limits
 and 8 MiB per encoded item. The two-argument factory fixes the supplied
 limits for every call. It rejects null limits and non-positive byte limits.
-Generate the reader with the matching 13.2.0 plugin and runtime.
+Generate the reader with the matching 13.3.0 plugin and runtime.
 
 - Use one session per active read. Concurrent calls and calls from the
   session's own callback throw `IllegalStateException` before reading the
@@ -233,3 +236,88 @@ column fields are zero.
 See the [reader benchmarks](../jjson-benchmarks/README.md) for parsing
 measurements and the [SBOM Verifier study](https://grobmeier.solutions/jjson/benchmarks/)
 for the complete application workload.
+
+## Dynamic JSON
+
+Use `de.grobmeier.json:jjson-stream:13.3.0` on Java 17 or later. No annotation processor is required.
+
+~~~java
+import de.grobmeier.jjson.stream.DynamicJson;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
+var json = DynamicJson.DEFAULT;
+var bytes = "{\"amount\":12.30,\"tags\":[true,null]}".getBytes(StandardCharsets.UTF_8);
+Map<String, Object> model = json.readObject(bytes);
+model.put("paid", false);
+byte[] compact = json.write(model);
+String readable = json.pretty().writeString(model);
+~~~
+
+`read(byte[])` accepts exactly one UTF-8 JSON value. `read(InputStream)` reads to EOF or one byte past the limit.
+It leaves the stream open. Pass UTF-8 bytes to these methods for specific root types.
+
+| Method | Result |
+| --- | --- |
+| `readObject` | Mutable `Map<String, Object>` in input order |
+| `readArray` | Mutable `List<Object>` in input order |
+| `readStringMap` | Mutable object with only string or null values |
+
+Strings, booleans and nulls retain their types. Integers use `Integer`, `Long` or `BigInteger` by range.
+Decimal points and exponents select `BigDecimal`. The reader preserves exact values and scale within the decimal range.
+A round trip can change spelling or the sign of zero. A decimal with scale zero uses an exponent on output.
+The reader rejects malformed UTF-8, isolated surrogates and duplicate decoded keys at every level.
+
+## Explicit output mappings
+
+~~~java
+import de.grobmeier.jjson.stream.DynamicJson;
+import de.grobmeier.jjson.stream.JsonOutputs;
+import java.util.List;
+import java.util.Map;
+
+record Entry(String name, long minutes, String privateNote) {}
+
+var output = JsonOutputs.builder(DynamicJson.DEFAULT)
+        .register(Entry.class, fields -> fields
+                .field("label", Entry::name)
+                .field("seconds", entry -> Math.multiplyExact(entry.minutes(), 60)))
+        .build();
+var data = Map.of("entries", List.of(new Entry("Planning", 2, "internal")));
+String text = output.writeString(data);
+~~~
+
+The result is `{"entries":[{"label":"Planning","seconds":120}]}`.
+Registration matches the exact class. Register subclasses and proxies separately.
+Only the specified functions run, in declaration order. Null results remain explicit.
+Register accessible methods where Java permits direct calls. A function can format a date or calculate a value.
+Use thread-safe functions if you share the writer. A function that returns a map exposes every entry in that map.
+
+Both writers accept string-keyed maps, lists, strings, booleans, nulls and standard finite Java numbers.
+Use `BigDecimal` for exact decimal values. Cycles, unsupported types and unregistered models cause `IllegalArgumentException`.
+Exceptions from field functions propagate to the caller.
+
+## Document limits
+
+Both reading and writing buffer one complete document. Set limits for your input size and concurrent memory budget.
+
+~~~java
+var json = new DynamicJson(8 * 1024 * 1024, new JsonReadLimits(64, 65536, 50000), 1000, 256);
+~~~
+
+| Limit | Default |
+| --- | ---: |
+| UTF-8 document bytes including whitespace | 1,048,576 |
+| Nested containers | 128 |
+| Decoded code points per key or string | 262,144 |
+| Items per array | 65,536 |
+| Properties per object | 65,536 |
+| Characters per number | 1,024 |
+
+Read errors use `JsonReadException`. Update exhaustive switches over `Code` for `MAX_DOCUMENT_BYTES`, `MAX_PROPERTIES` and `MAX_NUMBER_LENGTH`.
+The document byte check takes place before parsing and reports the root. Pointers can contain input data.
+
+`pretty()` selects two spaces per level and LF line endings. Indentation and escaping count towards the output limit.
+`writeTo(value, destination)` validates and buffers the whole result before writing. It leaves the destination open.
+An I/O error can interrupt transmission. The document limit bounds encoded bytes, not total heap use.
+For large root arrays, use a generated reader with `forEach` to process items individually.
