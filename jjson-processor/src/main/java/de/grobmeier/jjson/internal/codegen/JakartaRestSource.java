@@ -62,45 +62,9 @@ final class JakartaRestSource {
                         }
                     }
 
-                    private static byte[] readBody(MultivaluedMap<String, String> headers, InputStream stream)
-                            throws IOException {
-                        var lengths = headers.get(HttpHeaders.CONTENT_LENGTH);
-                        if (lengths == null || headers.containsKey("Transfer-Encoding")
-                                || headers.containsKey(HttpHeaders.CONTENT_ENCODING)) {
-                            byte[] body = stream.readNBytes(MAX_BYTES + 1);
-                            if (body.length > MAX_BYTES) throw new WebApplicationException(413);
-                            return body;
-                        }
-
-                        if (lengths.size() != 1) throw new BadRequestException();
-                        int size = contentLength(lengths.get(0));
-                        byte[] body = new byte[size];
-                        int offset = 0;
-                        while (offset < size) {
-                            int count = stream.read(body, offset, size - offset);
-                            if (count <= 0) throw new BadRequestException();
-                            offset += count;
-                        }
-                        if (stream.read() != -1) {
-                            if (size == MAX_BYTES) throw new WebApplicationException(413);
-                            throw new BadRequestException();
-                        }
-                        return body;
-                    }
-
-                    private static int contentLength(String value) {
-                        if (value == null || value.isEmpty()) throw new BadRequestException();
-                        long size = 0;
-                        for (int i = 0; i < value.length(); i++) {
-                            int digit = value.charAt(i) - '0';
-                            if (digit < 0 || digit > 9) throw new BadRequestException();
-                            // Validate all digits, but stop accumulating before the value can overflow.
-                            if (size <= MAX_BYTES) size = size * 10 + digit;
-                        }
-                        if (size > MAX_BYTES) throw new WebApplicationException(413);
-                        return (int) size;
-                    }
-                }
-                """.formatted(HEADER, packageName, name, maxBytes);
+                %5$s}
+                """.formatted(HEADER, packageName, name, maxBytes,
+                RequestBodySource.methods("MultivaluedMap<String, String> headers, InputStream stream",
+                        "new BadRequestException()", "new WebApplicationException(413)"));
     }
 }

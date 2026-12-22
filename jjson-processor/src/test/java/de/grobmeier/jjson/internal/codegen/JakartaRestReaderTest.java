@@ -24,7 +24,6 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.ext.MessageBodyReader;
 import jakarta.ws.rs.ext.Provider;
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,21 +33,17 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
-import javax.tools.DiagnosticCollector;
-import javax.tools.JavaFileObject;
-import javax.tools.ToolProvider;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import static de.grobmeier.jjson.internal.codegen.HttpReaderCompiler.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.*;
 
 public class JakartaRestReaderTest {
     private static final String BODY = "{\"id\":\"é\"}";
     private static final int SIZE = BODY.getBytes(UTF_8).length;
-    private static final String PACKAGE = "package example;\nimport de.grobmeier.jjson.annotation.*;\n";
 
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
 
@@ -206,35 +201,5 @@ public class JakartaRestReaderTest {
         }
 
         @Override public void close() throws IOException { loader.close(); }
-    }
-
-    private static final class ShortReads extends ByteArrayInputStream {
-        boolean closed;
-        ShortReads(String body) { super(body.getBytes(UTF_8)); }
-        @Override public int read(byte[] b, int off, int len) {
-            return super.read(b, off, Math.min(len, 2));
-        }
-        @Override public void close() { closed = true; }
-    }
-
-    private static String location(Class<?> type) throws Exception {
-        return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
-    }
-
-    private static void compile(Path root, String model, String classpath, String error) throws IOException {
-        var input = root.resolve("Item.java");
-        Files.writeString(input, PACKAGE + model);
-        var compiler = ToolProvider.getSystemJavaCompiler();
-        var diagnostics = new DiagnosticCollector<JavaFileObject>();
-        try (var files = compiler.getStandardFileManager(diagnostics, Locale.ROOT, null)) {
-            var options = List.of("--release", "17", "-d", root.toString(), "-s", root.toString(),
-                    "-classpath", classpath == null ? System.getProperty("java.class.path") + File.pathSeparator + root : classpath);
-            var task = compiler.getTask(null, files, diagnostics, options, null, files.getJavaFileObjects(input));
-            task.setProcessors(List.of(new RecordReaderProcessor()));
-            boolean ok = task.call();
-            var messages = diagnostics.getDiagnostics().toString();
-            assertEquals(messages, error == null, ok);
-            if (error != null) assertTrue(messages, messages.contains(error));
-        }
     }
 }

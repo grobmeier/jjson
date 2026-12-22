@@ -102,4 +102,17 @@ build compileJava
 test -s "$classes/BomReader.class"
 test ! -e "$generated/BomBodyReader.java"
 test ! -e "$classes/BomBodyReader.class"
+# Compile the converter with Spring Web from the processor test classpath.
+echo "dependencies { compileOnly 'org.springframework:spring-web:6.2.19' }" >> build.gradle
+sed 's/^@GenerateJsonReader$/@GenerateJsonReader @de.grobmeier.jjson.annotation.SpringMvcReader/' \
+    "$fixture/original.java.txt" > "$model"
+build compileJava
+test -s "$generated/BomHttpMessageConverter.java"
+test -s "$classes/BomHttpMessageConverter.class"
+test ! -e "$generated/BomBodyReader.java"
+cp "$fixture/original.java.txt" "$model"
+build compileJava
+test -s "$classes/BomReader.class"
+test ! -e "$generated/BomHttpMessageConverter.java"
+test ! -e "$classes/BomHttpMessageConverter.class"
 echo "Gradle reader checks passed."

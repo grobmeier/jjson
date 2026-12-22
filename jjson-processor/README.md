@@ -31,6 +31,79 @@ System.out.println(component.reference()); // c1
 The reader calls your canonical constructor directly in component order.
 Exceptions from that constructor propagate unchanged. The reader uses no reflection.
 
+## Spring MVC request bodies
+
+Use `@SpringMvcReader` with `@GenerateJsonReader` to generate both `OrderReader` and
+`OrderHttpMessageConverter`. The converter reads requests for this record only.
+
+1. Run `mvn -pl jjson-processor -am -Dgpg.skip=true install` from the repository root.
+   The released 13.1.0 processor does not include this annotation.
+2. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
+   Use the installed version for both Stream and the processor.
+   For a local Gradle build, include `mavenLocal()` in your repositories.
+3. Include Spring Web on the application's compile and runtime classpaths.
+   Spring Boot 3.5 applications with `spring-boot-starter-web` already have it.
+4. Annotate the request record.
+
+```java
+package example;
+
+import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.SpringMvcReader;
+
+@GenerateJsonReader
+@SpringMvcReader(maxBytes = 65_536)
+public record Order(String number) {}
+```
+
+In Spring MVC 6.2, register the converter before Jackson.
+Put this configuration in a package that Spring scans.
+
+```java
+package example;
+
+import java.util.List;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+public class OrderConfiguration implements WebMvcConfigurer {
+    @Override
+    public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
+        converters.add(0, new OrderHttpMessageConverter());
+    }
+}
+```
+
+Use the record directly in your controller. Jackson can still write the response.
+
+```java
+package example;
+
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class Orders {
+    @PostMapping(value = "/orders", consumes = "application/json")
+    public Order accept(@RequestBody Order order) {
+        return order;
+    }
+}
+```
+
+The converter expects UTF-8 bytes and accepts `application/json` with optional parameters.
+Other converters handle vendor media types, other records and all responses.
+Registration applies to every matching request for `Order`. Use a separate record to isolate one endpoint.
+Remove the registration when you remove the annotation.
+
+The example limits the request to 64 KiB. The default is 1 MiB.
+Spring MVC returns HTTP 400 for invalid input and HTTP 413 for an oversized body by default.
+See [request limits and errors](#request-limits-and-errors) for details.
+You can also add `@JakartaRestReader` to the same record. Each adapter has its own limit and requires its own framework.
+
 ## Jakarta REST request bodies
 
 Add `@JakartaRestReader` to a root record that already has `@GenerateJsonReader`.
@@ -85,21 +158,24 @@ It expects UTF-8 bytes. It does not handle vendor media types or write responses
 Registration affects every matching use of that type. Use a separate record to isolate one endpoint.
 Other records can continue to use Jackson.
 
-### Request limits and errors
+## Request limits and errors
 
-`@JakartaRestReader` defaults to 1 MiB (1,048,576 bytes). Set `maxBytes` from 1 to 2,147,483,646.
+`@SpringMvcReader` and `@JakartaRestReader` each default to 1 MiB (1,048,576 bytes).
+Set `maxBytes` from 1 to 2,147,483,646.
 Choose a limit that fits the application's memory budget for concurrent requests.
-The provider buffers the whole document. It checks a single Content-Length before allocating the array.
+Each adapter buffers the whole document. It checks a single Content-Length before allocating the array.
 For an unknown length, transfer encoding or content encoding, it reads at most one byte beyond the limit.
 Filters that transform the body must remove or update the length header.
-The provider leaves the stream open and uses the ordinary reader's JSON limits.
+Each adapter leaves the stream open and uses the ordinary reader's JSON limits.
+The table assumes default framework error handling.
 
 | Condition | Result |
 | --- | --- |
 | Body exceeds the byte limit | HTTP 413 |
 | Invalid, repeated or mismatched Content-Length on the known-length path | HTTP 400 |
 | The reader throws `JsonReadException` | HTTP 400 with no parser details in the response |
-| Transport I/O failure | The provider propagates `IOException` |
+| Transport I/O failure | The adapter propagates `IOException` |
+| The record constructor throws an exception | The adapter propagates the original exception |
 
 ## Nested records and lists
 
@@ -352,4 +428,5 @@ bash jjson-processor/src/it/gradle/verify.sh
 ```
 
 The script edits a temporary copy. It checks unchanged builds, shared children,
-alias and null rule changes, clean build parity and removal of obsolete readers and Jakarta REST providers.
+alias and null rule changes, clean build parity and removal of obsolete readers,
+Jakarta REST providers and Spring MVC converters.

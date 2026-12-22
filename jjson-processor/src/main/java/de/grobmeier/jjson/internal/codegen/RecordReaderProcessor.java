@@ -20,11 +20,14 @@ import de.grobmeier.jjson.annotation.JakartaRestReader;
 import de.grobmeier.jjson.annotation.JsonName;
 import de.grobmeier.jjson.annotation.JsonNullable;
 import de.grobmeier.jjson.annotation.JsonOptional;
+import de.grobmeier.jjson.annotation.SpringMvcReader;
 import java.io.BufferedReader;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.NoSuchFileException;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
@@ -46,7 +49,8 @@ import javax.tools.StandardLocation;
         "de.grobmeier.jjson.annotation.JakartaRestReader",
         "de.grobmeier.jjson.annotation.JsonName",
         "de.grobmeier.jjson.annotation.JsonOptional",
-        "de.grobmeier.jjson.annotation.JsonNullable"
+        "de.grobmeier.jjson.annotation.JsonNullable",
+        "de.grobmeier.jjson.annotation.SpringMvcReader"
 })
 public final class RecordReaderProcessor extends AbstractProcessor {
     /** Create a processor for a compiler invocation. */
@@ -61,10 +65,12 @@ public final class RecordReaderProcessor extends AbstractProcessor {
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
         var reachable = new HashSet<TypeElement>();
         boolean complete = true;
-        for (Element element : round.getElementsAnnotatedWith(JakartaRestReader.class)) {
-            if (element.getAnnotation(GenerateJsonReader.class) == null) {
-                error(element, "Use @JakartaRestReader with @GenerateJsonReader on the same record.");
-                complete = false;
+        for (var adapter : List.of(JakartaRestReader.class, SpringMvcReader.class)) {
+            for (Element element : round.getElementsAnnotatedWith(adapter)) {
+                if (element.getAnnotation(GenerateJsonReader.class) == null) {
+                    error(element, "Use @" + adapter.getSimpleName() + " with @GenerateJsonReader on the same record.");
+                    complete = false;
+                }
             }
         }
         for (Element element : round.getElementsAnnotatedWith(GenerateJsonReader.class)) {
@@ -97,41 +103,61 @@ public final class RecordReaderProcessor extends AbstractProcessor {
         String name = record.getSimpleName().toString();
         String packageName = processingEnv.getElementUtils().getPackageOf(record).getQualifiedName().toString();
         String reader = name + "Reader";
-        String qualifiedName = packageName + "." + reader;
         var contract = compiler.compile(record, packageName, reader);
         if (contract == null) {
             return false;
         }
+        var outputs = new ArrayList<Output>();
+        outputs.add(new Output(reader, ReaderSource.RECORD_HEADER, ReaderSource.forRecord(contract)));
         var rest = record.getAnnotation(JakartaRestReader.class);
         if (rest != null) {
-            if (rest.maxBytes() < 1 || rest.maxBytes() == Integer.MAX_VALUE) {
-                error(record, "Set @JakartaRestReader maxBytes to a value from 1 to 2147483646.");
+            if (!validAdapter(record, "@JakartaRestReader", rest.maxBytes(),
+                    "jakarta.ws.rs.ext.MessageBodyReader", "the Jakarta REST API")) {
                 return false;
             }
-            if (processingEnv.getElementUtils().getTypeElement("jakarta.ws.rs.ext.MessageBodyReader") == null) {
-                error(record, "Add the Jakarta REST API to the application compile classpath for @JakartaRestReader.");
-                return false;
-            }
+            outputs.add(new Output(name + "BodyReader", JakartaRestSource.HEADER,
+                    JakartaRestSource.forRecord(packageName, name, rest.maxBytes())));
         }
-        String provider = name + "BodyReader";
-        try {
-            // Check both outputs before writing either one.
-            if (!canGenerate(packageName, reader, ReaderSource.RECORD_HEADER)) {
-                error(record, "Cannot generate " + qualifiedName + ". The type or source file already exists.");
+        var mvc = record.getAnnotation(SpringMvcReader.class);
+        if (mvc != null) {
+            if (!validAdapter(record, "@SpringMvcReader", mvc.maxBytes(),
+                    "org.springframework.http.converter.HttpMessageConverter", "Spring Web")) {
                 return false;
             }
-            if (rest != null && !canGenerate(packageName, provider, JakartaRestSource.HEADER)) {
-                error(record, "Cannot generate " + packageName + "." + provider + ". The type or source file already exists.");
-                return false;
+            outputs.add(new Output(name + "HttpMessageConverter", SpringMvcSource.HEADER,
+                    SpringMvcSource.forRecord(packageName, name, mvc.maxBytes())));
+        }
+        String qualifiedName = null;
+        try {
+            // Check every output before writing any file.
+            for (var output : outputs) {
+                qualifiedName = packageName + "." + output.name();
+                if (!canGenerate(packageName, output.name(), output.header())) {
+                    error(record, "Cannot generate " + qualifiedName + ". The type or source file already exists.");
+                    return false;
+                }
             }
             var origins = compiler.records().toArray(Element[]::new);
-            write(qualifiedName, origins, ReaderSource.forRecord(contract));
-            if (rest != null) {
-                qualifiedName = packageName + "." + provider;
-                write(qualifiedName, origins, JakartaRestSource.forRecord(packageName, name, rest.maxBytes()));
+            for (var output : outputs) {
+                qualifiedName = packageName + "." + output.name();
+                write(qualifiedName, origins, output.source());
             }
         } catch (IOException failure) {
             error(record, "Cannot generate " + qualifiedName + ". " + failure.getMessage());
+            return false;
+        }
+        return true;
+    }
+
+    private record Output(String name, String header, String source) {}
+
+    private boolean validAdapter(TypeElement record, String annotation, int limit, String api, String dependency) {
+        if (limit < 1 || limit == Integer.MAX_VALUE) {
+            error(record, "Set " + annotation + " maxBytes to a value from 1 to 2147483646.");
+            return false;
+        }
+        if (processingEnv.getElementUtils().getTypeElement(api) == null) {
+            error(record, "Add " + dependency + " to the application compile classpath for " + annotation + ".");
             return false;
         }
         return true;
