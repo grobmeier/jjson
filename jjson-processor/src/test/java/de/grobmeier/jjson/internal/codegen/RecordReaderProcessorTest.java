@@ -190,6 +190,29 @@ public class RecordReaderProcessorTest {
     }
 
     @Test
+    public void rejectsInvalidSpringDeclarationsBeforeWritingAnyOutput() throws IOException {
+        reject("package example;", "@SpringMvcReader public record Item(String name) {}", "@GenerateJsonReader", 3);
+        reject("package example;", "@GenerateJsonReader @SpringMvcReader public class Item {}", "top-level", 3);
+        for (String size : List.of("-1", "0", "Integer.MAX_VALUE")) {
+            reject("package example;", "@SpringMvcReader(maxBytes = " + size
+                    + ") @GenerateJsonReader public record Item(String name) {}", "maxBytes", 3);
+        }
+        reject("package example;", """
+                @GenerateJsonReader @SpringMvcReader public record Item(String name) {}
+                class ItemHttpMessageConverter {}
+                """, "example.ItemHttpMessageConverter", 3);
+        var root = temporary.newFolder().toPath();
+        var output = Files.createDirectories(root.resolve("example")).resolve("ItemHttpMessageConverter.java");
+        var handwritten = "package example; public class ItemHttpMessageConverter {}";
+        Files.writeString(output, handwritten);
+        reject(root, "package example;", "@GenerateJsonReader @JakartaRestReader @SpringMvcReader "
+                + "public record Item(String name) {}", "already exists", 3);
+        assertEquals(handwritten, Files.readString(output));
+        assertFalse(Files.exists(output.resolveSibling("ItemReader.java")));
+        assertFalse(Files.exists(output.resolveSibling("ItemBodyReader.java")));
+    }
+
+    @Test
     public void rejectsInvalidRestProviderDeclarationsBeforeWritingTheReader() throws IOException {
         reject("package example;", "@JakartaRestReader public record Item(String name) {}",
                 "@GenerateJsonReader", 3);
