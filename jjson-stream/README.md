@@ -8,6 +8,15 @@ The [JJSON BOM](../jjson-bom/README.md) manages the runtime version.
 Use the same version for the generator.
 For [dynamic JSON](#dynamic-json) or [explicit output mappings](#explicit-output-mappings), use Stream alone.
 
+## Generated HTTP responses
+
+The [record processor](../jjson-processor/README.md#http-responses) generates Spring MVC converters and Jakarta REST writers.
+The generated code calls record accessors directly. It shares the UTF-8 encoder and [value limits](#document-limits) with dynamic JSON.
+The writer buffers one compact document before it sends any bytes. Each writer annotation sets its own byte limit.
+Use version 13.4.0 for both the processor and Stream.
+Each generated adapter remembers a size estimate of up to 64 KiB for the next allocation.
+It allocates a separate byte array for each response. The array can grow up to the configured response limit.
+
 ## Generated readers
 
 Call the generated reader's `read(byte[])` method with UTF-8 JSON. An object
@@ -24,12 +33,12 @@ the input included the key. A missing key and an explicit null both
 return null from `map.get(key)`.
 
 Use matching plugin and runtime versions when you regenerate a reader.
-The 13.3.0 runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
+The 13.4.0 runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
 for generated readers. Older generated readers still use the existing scanner.
 
 ## Stream a root array
 
-Regenerate a root-array reader with the 13.3.0 plugin and use the
+Regenerate a root-array reader with the 13.4.0 plugin and use the
 matching runtime. The generated reader takes a UTF-8 `InputStream` and a
 `Consumer` of the same item type as `read(byte[])`. This example uses the
 [scores contract](../jjson-codegen-maven-plugin/src/it/projection/src/main/schema/scores.json).
@@ -104,7 +113,7 @@ for (var path : paths) {
 `de.grobmeier.jjson.stream.JsonArraySession<Long>` with the default limits
 and 8 MiB per encoded item. The two-argument factory fixes the supplied
 limits for every call. It rejects null limits and non-positive byte limits.
-Generate the reader with the matching 13.3.0 plugin and runtime.
+Generate the reader with the matching 13.4.0 plugin and runtime.
 
 - Use one session per active read. Concurrent calls and calls from the
   session's own callback throw `IllegalStateException` before reading the
@@ -239,7 +248,7 @@ for the complete application workload.
 
 ## Dynamic JSON
 
-Use `de.grobmeier.json:jjson-stream:13.3.0` on Java 17 or later. No annotation processor is required.
+Use `de.grobmeier.json:jjson-stream:13.4.0` on Java 17 or later. No annotation processor is required.
 
 ~~~java
 import de.grobmeier.jjson.stream.DynamicJson;

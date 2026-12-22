@@ -80,7 +80,8 @@ public class SpringMvcReaderTest {
             assertTrue(reader.canRead(fixture.type, MediaType.parseMediaType("Application/JSON; charset=UTF-8")));
             assertFalse(reader.canRead(String.class, MediaType.APPLICATION_JSON));
             assertFalse(reader.canRead(fixture.type, null));
-            for (String media : List.of("text/json", "application/problem+json", "application/*", "*/*")) {
+            for (String media : List.of("text/json", "application/problem+json", "application/*", "*/*",
+                    "application/json;charset=UTF-16LE", "application/json;charset=iso-8859-1")) {
                 assertFalse(media, reader.canRead(fixture.type, MediaType.parseMediaType(media)));
             }
             assertFalse(reader.canWrite(fixture.type, MediaType.APPLICATION_JSON));

@@ -4,8 +4,8 @@ Declare the fields you need in a Java record. JJSON generates a reader that
 checks the JSON and calls your constructor directly. It skips unused values
 without building a tree. The generated reader needs only JJSON Stream at runtime.
 
-In Spring MVC or Jakarta REST, select one request type and keep Jackson for
-other types and responses. You can also generate readers from JSON contracts
+In Spring MVC or Jakarta REST, select which records JJSON reads and writes.
+You can keep Jackson for other types. You can also generate readers from JSON contracts
 or use Core to edit a JSON tree.
 
 This software was originally developed for
@@ -16,9 +16,9 @@ This software was originally developed for
 - [jjson-bom](jjson-bom/README.md) aligns the versions of the two Java libraries.
 - [jjson](jjson/README.md) contains the core JSON model and annotation mapper.
 - [jjson-stream](jjson-stream/README.md) is the dependency-free Java 17 runtime
-  for generated readers, dynamic JSON and explicit output mappings.
-- [jjson-processor](jjson-processor/README.md) generates readers for existing
-  Java records at compile time. It requires Java 17 or later.
+  for generated readers, HTTP response writers, dynamic JSON and explicit output mappings.
+- [jjson-processor](jjson-processor/README.md) generates readers and HTTP adapters
+  for Java records at compile time. It requires Java 17 or later.
 - [jjson-codegen-maven-plugin](jjson-codegen-maven-plugin/README.md) generates
   typed Java readers from local JSON contracts.
 
@@ -32,7 +32,7 @@ Starting with 13.0.0, Core, Stream, the Maven plugin and the BOM share one
 version. Earlier releases used 0.3.0 for Core and 12 for Stream and the
 plugin. The group ID, artifact IDs and Java packages stay the same.
 
-Use version `13.3.0` for all JJSON dependencies and build tools.
+Use version `13.4.0` for all JJSON dependencies and build tools.
 The [BOM](jjson-bom/README.md) manages Core and Stream. Specify the version
 of the record processor or Maven plugin separately.
 
@@ -42,7 +42,7 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>13.3.0</version>
+  <version>13.4.0</version>
 </dependency>
 ```
 
@@ -105,8 +105,23 @@ To read HTTP requests, add an annotation to the selected root record.
 - [`@SpringMvcReader`](jjson-processor/README.md#spring-mvc-request-bodies) generates a converter that you register before Jackson.
 - [`@JakartaRestReader`](jjson-processor/README.md#jakarta-rest-request-bodies) generates a Jakarta REST provider.
 
-Both options leave response writing to your application. Use JJSON Processor
-13.2.0 or later. Each adapter defaults to a 1 MiB request limit.
+Reader annotations alone leave responses to your existing writer. To use JJSON
+in both directions, add a writer annotation to the response record.
+
+```java
+@GenerateJsonReader
+@SpringMvcReader(maxBytes = 65_536)
+@SpringMvcWriter(maxBytes = 1_048_576)
+public record Order(String number) {}
+```
+
+With this configuration, one Spring converter reads and writes `Order`.
+For Jakarta REST, use `@JakartaRestReader` and `@JakartaRestWriter`.
+Each direction has its own byte limit. Both default to 1 MiB.
+
+The [response writers](jjson-processor/README.md#http-responses) require the
+13.4.0 processor and Stream runtime. Use a separate response record when
+the request contains private fields. JJSON ignores Jackson annotations.
 
 Use [`@JsonOptional` and `@JsonNullable`](jjson-processor/README.md#optional-and-nullable-components)
 to permit missing keys and explicit nulls independently. Use `JsonField<T>` to distinguish them in an update.

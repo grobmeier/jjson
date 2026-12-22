@@ -38,6 +38,8 @@ final class JakartaRestSource {
                 import java.io.InputStream;
                 import java.lang.annotation.Annotation;
                 import java.lang.reflect.Type;
+                import java.nio.charset.Charset;
+                import java.nio.charset.StandardCharsets;
 
                 @Provider
                 @Consumes(MediaType.APPLICATION_JSON)
@@ -46,10 +48,7 @@ final class JakartaRestSource {
 
                     @Override
                     public boolean isReadable(Class<?> type, Type genericType, Annotation[] annotations, MediaType media) {
-                        return type == %2$s.%3$s.class && media != null
-                                && "application".equalsIgnoreCase(media.getType())
-                                && "json".equalsIgnoreCase(media.getSubtype());
-                    }
+                %6$s                    }
 
                     @Override
                     public %2$s.%3$s readFrom(Class<%2$s.%3$s> type, Type genericType, Annotation[] annotations,
@@ -65,6 +64,22 @@ final class JakartaRestSource {
                 %5$s}
                 """.formatted(HEADER, packageName, name, maxBytes,
                 RequestBodySource.methods("MultivaluedMap<String, String> headers, InputStream stream",
-                        "new BadRequestException()", "new WebApplicationException(413)"));
+                        "new BadRequestException()", "new WebApplicationException(413)"), selection(packageName, name));
+    }
+
+    static String selection(String packageName, String name) {
+        return """
+                        if (type != %s.class || media == null
+                                || !"application".equalsIgnoreCase(media.getType())
+                                || !"json".equalsIgnoreCase(media.getSubtype())) {
+                            return false;
+                        }
+                        String charset = media.getParameters().get(MediaType.CHARSET_PARAMETER);
+                        try {
+                            return charset == null || StandardCharsets.UTF_8.equals(Charset.forName(charset));
+                        } catch (IllegalArgumentException invalid) {
+                            return false;
+                        }
+                """.formatted(packageName + "." + name);
     }
 }

@@ -47,7 +47,7 @@ final class HttpReaderCompiler {
         return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
     }
 
-    static void compile(Path root, String model, String classpath, String error) throws IOException {
+    static String compile(Path root, String model, String classpath, String error) throws IOException {
         var input = root.resolve("Item.java");
         Files.writeString(input, PACKAGE + model);
         var compiler = ToolProvider.getSystemJavaCompiler();
@@ -61,6 +61,7 @@ final class HttpReaderCompiler {
             var messages = diagnostics.getDiagnostics().toString();
             assertEquals(messages, error == null, ok);
             if (error != null) assertTrue(messages, messages.contains(error));
+            return messages;
         }
     }
 }
