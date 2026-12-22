@@ -16,8 +16,12 @@
 package de.grobmeier.jjson.internal.codegen;
 
 import de.grobmeier.jjson.annotation.JsonName;
+import de.grobmeier.jjson.annotation.JsonNullable;
+import de.grobmeier.jjson.annotation.JsonOptional;
 import de.grobmeier.jjson.stream.JsonReadLimits;
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -105,11 +109,41 @@ public class RecordReaderProcessorTest {
                 """, "Recursive record reference", 4);
     }
 
-    public record BinaryChild(@JsonName("bom-ref") String reference) {}
+    public record BinaryChild(@JsonName("bom-ref") String reference, @JsonOptional String version,
+            @JsonNullable String description) {}
 
     @Test
-    public void requiresAccessibleSourceRecords() throws IOException {
-        rejectComponent(BinaryChild.class.getCanonicalName() + " child", "Compile " + BinaryChild.class.getCanonicalName());
+    public void readsComponentRulesFromCompiledChildren() throws Exception {
+        var root = temporary.newFolder().toPath();
+        var input = root.resolve("Item.java");
+        Files.writeString(input, """
+                package example;
+                import de.grobmeier.jjson.annotation.GenerateJsonReader;
+                @GenerateJsonReader public record Item(%s child) {}
+                """.formatted(BinaryChild.class.getCanonicalName()));
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        try (var files = compiler.getStandardFileManager(null, Locale.ROOT, null)) {
+            var task = compiler.getTask(null, files, null,
+                    List.of("--release", "17", "-d", root.toString()), null, files.getJavaFileObjects(input));
+            task.setProcessors(List.of(new RecordReaderProcessor()));
+            assertTrue(task.call());
+        }
+        try (var loader = new URLClassLoader(new URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
+            var read = loader.loadClass("example.ItemReader").getMethod("read", byte[].class);
+            var inputBytes = """
+                    {"child":{"bom-ref":"c1","description":null}}
+                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            var item = read.invoke(null, inputBytes);
+            assertEquals(new BinaryChild("c1", null, null), item.getClass().getMethod("child").invoke(item));
+            assertEquals(0, item.getClass().getDeclaredAnnotations().length);
+        }
+        for (var component : BinaryChild.class.getRecordComponents()) {
+            assertEquals(0, component.getDeclaredAnnotations().length);
+        }
+    }
+
+    @Test
+    public void requiresAccessibleRecords() throws IOException {
         reject("package example;", """
                 @GenerateJsonReader public record Item(Child child) {
                     private record Child(long id) {}

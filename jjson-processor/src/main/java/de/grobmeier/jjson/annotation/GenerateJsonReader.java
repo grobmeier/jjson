@@ -22,5 +22,5 @@ import java.lang.annotation.Target;
 
 /** Generate a UTF-8 JSON reader for a public, top-level record. */
 @Target(ElementType.TYPE)
-@Retention(RetentionPolicy.SOURCE)
+@Retention(RetentionPolicy.CLASS)
 public @interface GenerateJsonReader {}

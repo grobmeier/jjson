@@ -25,5 +25,5 @@ import java.lang.annotation.Target;
  * Use {@link JsonNullable} separately to allow an explicit JSON null.
  */
 @Target(ElementType.RECORD_COMPONENT)
-@Retention(RetentionPolicy.SOURCE)
+@Retention(RetentionPolicy.CLASS)
 public @interface JsonOptional {}

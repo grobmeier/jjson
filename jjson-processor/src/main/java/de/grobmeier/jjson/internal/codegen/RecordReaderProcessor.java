@@ -68,7 +68,7 @@ public final class RecordReaderProcessor extends AbstractProcessor {
                 complete = false;
                 continue;
             }
-            var compiler = new RecordCompiler(round.getRootElements(), this::error);
+            var compiler = new RecordCompiler(this::error);
             complete &= generate(type, compiler);
             reachable.addAll(compiler.records());
         }

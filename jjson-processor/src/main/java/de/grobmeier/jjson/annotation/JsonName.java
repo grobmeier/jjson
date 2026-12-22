@@ -22,7 +22,7 @@ import java.lang.annotation.Target;
 
 /** Use an exact JSON property name for this record component. */
 @Target(ElementType.RECORD_COMPONENT)
-@Retention(RetentionPolicy.SOURCE)
+@Retention(RetentionPolicy.CLASS)
 public @interface JsonName {
     /**
      * Specify the name as it appears in the input.

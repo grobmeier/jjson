@@ -38,7 +38,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 
-/** Resolve one annotated root and its reachable source records. */
+/** Resolve one annotated root and its reachable records. */
 final class RecordCompiler {
     // Match JsonReadLimits without putting Stream on the processor path.
     private static final int MAX_CONTAINERS = 128;
@@ -46,13 +46,11 @@ final class RecordCompiler {
     // Include the longest remaining path when reusing a type at another depth.
     private record Resolved(Value value, int height) {}
 
-    private final Set<? extends Element> sources;
     private final BiConsumer<Element, String> error;
     private final Map<TypeElement, Resolved> types = new LinkedHashMap<>();
     private final Map<String, Shape> shapes = new LinkedHashMap<>();
 
-    RecordCompiler(Set<? extends Element> sources, BiConsumer<Element, String> error) {
-        this.sources = sources;
+    RecordCompiler(BiConsumer<Element, String> error) {
         this.error = error;
     }
 
@@ -78,7 +76,7 @@ final class RecordCompiler {
         if (depth >= MAX_CONTAINERS) {
             return tooDeep(site);
         }
-        if (!isSourceRecord(type, site)) {
+        if (!isAccessibleRecord(type, site)) {
             return null;
         }
 
@@ -150,7 +148,7 @@ final class RecordCompiler {
                 && ((TypeElement) declared.asElement()).getQualifiedName().contentEquals(ReaderModel.FIELD_TYPE);
     }
 
-    private boolean isSourceRecord(TypeElement type, Element site) {
+    private boolean isAccessibleRecord(TypeElement type, Element site) {
         if (!type.getTypeParameters().isEmpty()) {
             error.accept(site, "Use a non-generic child record.");
             return false;
@@ -169,10 +167,6 @@ final class RecordCompiler {
                 return false;
             }
             owner = enclosing;
-        }
-        if (!sources.contains(owner)) {
-            error.accept(site, "Compile " + type + " with the root record. Compiled classes lose component annotations.");
-            return false;
         }
         return true;
     }

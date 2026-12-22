@@ -25,5 +25,5 @@ import java.lang.annotation.Target;
  * Use {@link JsonOptional} separately to allow a missing key.
  */
 @Target(ElementType.RECORD_COMPONENT)
-@Retention(RetentionPolicy.SOURCE)
+@Retention(RetentionPolicy.CLASS)
 public @interface JsonNullable {}
