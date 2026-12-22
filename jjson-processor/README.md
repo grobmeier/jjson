@@ -1,4 +1,4 @@
-# Generate a JSON reader for a Java record
+# Generate JSON readers and HTTP adapters for Java records
 
 Use Java 17 or later. Annotate a record in your application.
 The compiler generates a reader in the same package.
@@ -37,7 +37,7 @@ Use `@SpringMvcReader` with `@GenerateJsonReader` to generate both `OrderReader`
 `OrderHttpMessageConverter`. The converter reads requests for this record only.
 
 1. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
-   Use version 13.3.0 for Stream and the processor.
+   Use version 13.4.0 for Stream and the processor.
 2. Include Spring Web on the application's compile and runtime classpaths.
    Spring Boot 3.5 applications with `spring-boot-starter-web` already have it.
 3. Annotate the request record.
@@ -73,7 +73,9 @@ public class OrderConfiguration implements WebMvcConfigurer {
 }
 ```
 
-Use the record directly in your controller. Jackson can still write the response.
+Use the record directly in your controller. With only `@SpringMvcReader`, JJSON reads the request.
+The existing response converter, such as Jackson, writes the returned order.
+To use the same converter in both directions, [add `@SpringMvcWriter`](#http-responses).
 
 ```java
 package example;
@@ -91,10 +93,11 @@ public class Orders {
 }
 ```
 
-The converter expects UTF-8 bytes and accepts `application/json` with optional parameters.
-Other converters handle vendor media types, other records and all responses.
+The converter accepts `application/json` with optional parameters. Send UTF-8 bytes.
+If you declare a different charset, the converter declines the request.
+In this reader-only example, other converters handle vendor media types, other records and all responses.
 Registration applies to every matching request for `Order`. Use a separate record to isolate one endpoint.
-Remove the registration when you remove the annotation.
+Remove the registration when you remove the last Spring adapter annotation.
 
 The example limits the request to 64 KiB. The default is 1 MiB.
 Spring MVC returns HTTP 400 for invalid input and HTTP 413 for an oversized body by default.
@@ -140,7 +143,7 @@ public class Orders {
 ### Configure the application
 
 1. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
-   Use version 13.3.0 for Stream and the processor.
+   Use version 13.4.0 for Stream and the processor.
 2. Include the Jakarta REST API on the application compile classpath.
    If your application server supplies the API, use `jakarta.ws.rs:jakarta.ws.rs-api:3.1.0`
    with Maven scope `provided` or Gradle `compileOnly`. A framework such as Quarkus REST
@@ -149,9 +152,126 @@ public class Orders {
    Use a clean build after removing the annotation if the build tool retains generated files.
 
 The provider accepts the exact record type and `application/json` with optional parameters.
-It expects UTF-8 bytes. It does not handle vendor media types or write responses.
+Send UTF-8 bytes. The provider declines a request that declares a different charset.
+Use [a separate provider](#http-responses) to write responses.
 Registration affects every matching use of that type. Use a separate record to isolate one endpoint.
 Other records can continue to use Jackson.
+
+## HTTP responses
+
+Use version 13.4.0 for both `jjson-processor` and `jjson-stream`. Regenerate the adapters after upgrading.
+The reader annotations alone leave the existing response handling in place.
+
+### Spring MVC
+
+Add `@SpringMvcWriter` to the order record above. Keep the existing converter registration.
+If the endpoint permits only UTF-8 JSON, declare that contract on the controller.
+
+```java
+@PostMapping(value = "/orders", consumes = "application/json", produces = "application/json;charset=UTF-8")
+public Order accept(@RequestBody Order order) {
+    return order;
+}
+```
+
+With Jackson registered, plain `produces = "application/json"` can let Jackson write a response for a different charset.
+The explicit charset can cause HTTP 406 for clients that require UTF-16LE or vendor JSON.
+Check client compatibility before changing an existing mapping.
+
+```java
+package example;
+
+import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.SpringMvcReader;
+import de.grobmeier.jjson.annotation.SpringMvcWriter;
+
+@GenerateJsonReader
+@SpringMvcReader(maxBytes = 65_536)
+@SpringMvcWriter(maxBytes = 1_048_576)
+public record Order(String number) {}
+```
+
+For `{"number":"A-17","history":[]}`, JJSON reads the number and skips the history.
+The controller returns the record. The same `OrderHttpMessageConverter` writes `{"number":"A-17"}`.
+
+A separate response type needs only the writer annotation.
+
+```java
+package example;
+
+import de.grobmeier.jjson.annotation.JsonName;
+import de.grobmeier.jjson.annotation.SpringMvcWriter;
+
+@SpringMvcWriter
+public record Receipt(@JsonName("receipt-id") String id) {}
+```
+
+Register `new ReceiptHttpMessageConverter()` before Jackson, just like the order converter.
+Return `new Receipt(order.number())` from a controller method with return type `Receipt`.
+JJSON writes `{"receipt-id":"A-17"}`. The converter declines requests for `Receipt`.
+
+### Jakarta REST
+
+Add `@JakartaRestWriter` from `de.grobmeier.jjson.annotation` to the Jakarta order record above.
+Enable provider discovery or register both `OrderBodyReader.class` and `OrderBodyWriter.class`.
+The writer implements `MessageBodyWriter<Order>` and declares `@Produces("application/json")`.
+Return the record from the resource method.
+
+```java
+@POST
+@Consumes("application/json")
+@jakarta.ws.rs.Produces("application/json")
+public Order accept(Order order) {
+    return order;
+}
+```
+
+For a response-only record, use `@JakartaRestWriter` alone. You can also use both framework annotations on one record.
+Each framework needs its own API on the compile classpath.
+
+### Choose the response data
+
+**Every record component can appear in the response.** Use a dedicated response record if the request contains private data.
+The writer calls component accessors in declaration order. It honors `@JsonName` on the root and on nested records.
+It ignores additional getters and Jackson annotations, including `@JsonIgnore`.
+The processor warns about direct Jackson annotations on selected records and their nested records.
+It cannot detect external mix-ins, custom converters or every composed annotation.
+A different converter can expose additional getters or use different field names for another media type.
+Check every negotiated representation. Keep private data out of the response type itself.
+
+The root must be one supported record. Components can include [nested records and lists](#nested-records-and-lists).
+Wrap a list response in a record. Null list items are invalid.
+
+| Component | Java null |
+| --- | --- |
+| Required | Encoding fails |
+| `@JsonOptional` | Omit the field |
+| `@JsonNullable` | Write JSON null |
+| Both annotations | Write JSON null |
+
+Use `@JsonOptional @JsonNullable JsonField<T>` to preserve the difference between an omitted key and explicit null.
+An absent value requires `@JsonOptional`. A present null requires `@JsonNullable`.
+The wrapper itself must be non-null. The writer preserves zero, false and empty lists.
+
+### Response limits and errors
+
+A writer handles the exact record type and UTF-8 `application/json`. Other converters can still handle other types and vendor media types.
+The limits apply only when the framework selects JJSON.
+Restrict the endpoint’s accepted media types. Set a transport limit for requests that other converters can handle.
+Registration applies to every matching response. Rebuild after removing an annotation. Use a clean build if the compiler retains stale generated files.
+
+Set each writer's `maxBytes` from 1 to 2,147,483,646. The default is 1 MiB.
+The request limit is independent. The writer counts UTF-8 bytes after escaping.
+It applies the [Stream value limits](../jjson-stream/README.md#document-limits) and buffers the complete compact response.
+Allow memory for concurrent responses. For list responses, bound the query or paginate the results.
+Check the maximum encoded size before migrating an endpoint that returns an unbounded list.
+
+An invalid value, a failing accessor or an oversized response causes an HTTP 500 error with default handling.
+Spring receives `HttpMessageNotWritableException`. Jakarta REST receives `InternalServerErrorException`.
+The writer sends no body bytes on encoding failure. It does not retry through Jackson.
+A transport failure can interrupt the final write. The framework owns the stream and handles empty responses.
+If the application has a global exception handler, test the status codes through that handler.
+A catch-all handler can change an oversized request (413) or an invalid response (500) to a generic 400.
 
 ## Request limits and errors
 
@@ -293,7 +413,7 @@ Specify the processor version in both places.
 
 ```xml
 <properties>
-    <jjson.version>13.3.0</jjson.version>
+    <jjson.version>13.4.0</jjson.version>
     <maven.compiler.release>17</maven.compiler.release>
 </properties>
 <dependencies>
@@ -346,7 +466,7 @@ repositories {
     mavenCentral()
 }
 
-def jjsonVersion = '13.3.0'
+def jjsonVersion = '13.4.0'
 dependencies {
     implementation "de.grobmeier.json:jjson-stream:$jjsonVersion"
     compileOnly "de.grobmeier.json:jjson-processor:$jjsonVersion"
