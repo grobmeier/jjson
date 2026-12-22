@@ -358,6 +358,12 @@ public abstract class JsonCursor {
             throw typeError(expected, "Expected a JSON digit");
         }
         number();
+        return decimalValue(start);
+    }
+
+    // Convert a token that number() has already validated.
+    private BigDecimal decimalValue(int start) {
+        int first = source[start];
         // The token is valid. Up to 18 digits fit in a signed long and 38 fit in 127 bits.
         int p = first == '-' ? start + 1 : start;
         int dot = -1;
@@ -412,6 +418,63 @@ public abstract class JsonCursor {
         LITTLE_ENDIAN_LONG.set(decimalMagnitude, 0, Long.reverseBytes(high));
         LITTLE_ENDIAN_LONG.set(decimalMagnitude, 8, Long.reverseBytes(low));
         return new BigDecimal(new BigInteger(first == '-' ? -1 : 1, decimalMagnitude), scale);
+    }
+
+    // The common case is a short integer or decimal without an exponent.
+    // Leave position at the start on fallback so number() diagnoses the original token.
+    final Number dynamicNumber(int limit) {
+        int start = position;
+        boolean negative = source[start] == '-';
+        int first = negative ? start + 1 : start;
+        if (first < end && source[first] >= '0' && source[first] <= '9') {
+            int stop = first + Math.min(end - first, 18);
+            long digits = source[first] - '0';
+            int p = first + 1;
+            if (digits != 0) {
+                while (p < stop && source[p] >= '0' && source[p] <= '9') {
+                    digits = digits * 10 + (source[p++] - '0');
+                }
+            }
+            int fraction = 0;
+            if (p < stop && source[p] == '.') {
+                fraction = ++p;
+                while (p < stop && source[p] >= '0' && source[p] <= '9') {
+                    digits = digits * 10 + (source[p++] - '0');
+                }
+            }
+            if (p != fraction && p - start <= limit && (p == end || isDelimiter(source[p]))) {
+                position = p;
+                long value = negative ? -digits : digits;
+                if (fraction != 0) return BigDecimal.valueOf(value, p - fraction);
+                if ((int) value == value) return (int) value;
+                return value;
+            }
+        }
+        return generalNumber(start, limit);
+    }
+
+    private static boolean isDelimiter(byte b) {
+        return b == ',' || b == '}' || b == ']' || b == ' ' || b == '\t' || b == '\n' || b == '\r';
+    }
+
+    private Number generalNumber(int start, int limit) {
+        number();
+        if (position - start > limit) {
+            throw failure(Code.MAX_NUMBER_LENGTH, "Number too long", start);
+        }
+        int i = source[start] == '-' ? start + 1 : start;
+        while (i < position && source[i] >= '0' && source[i] <= '9') i++;
+        if (i == position) {
+            BigInteger n = new BigInteger(new String(source, start, position - start, StandardCharsets.US_ASCII));
+            if (n.bitLength() < Integer.SIZE) return n.intValue();
+            if (n.bitLength() < Long.SIZE) return n.longValue();
+            return n;
+        }
+        BigDecimal value = decimalValue(start);
+        if ((long) value.precision() - value.scale() - 1 > Integer.MAX_VALUE) {
+            throw failure(Code.DECIMAL_RANGE, "Decimal outside supported range", start);
+        }
+        return value;
     }
 
     private BigDecimal parseDecimalText(int start) {
