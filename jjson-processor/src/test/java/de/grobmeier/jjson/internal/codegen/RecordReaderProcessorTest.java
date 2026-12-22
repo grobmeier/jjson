@@ -15,6 +15,8 @@
  */
 package de.grobmeier.jjson.internal.codegen;
 
+import de.grobmeier.jjson.annotation.JsonName;
+import de.grobmeier.jjson.stream.JsonReadLimits;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,7 +48,7 @@ public class RecordReaderProcessorTest {
 
     @Test
     public void reportsTheComponentLine() throws IOException {
-        for (String type : List.of("int", "double", "String[]", "java.util.List<String>", "Item")) {
+        for (String type : List.of("int", "double", "String[]", "java.util.Set<Long>", "java.util.ArrayList<Long>")) {
             rejectComponent(type + " value", "Unsupported component type");
         }
         rejectComponent("@JsonName(\"\") String value", "nonempty JSON name");
@@ -57,6 +59,76 @@ public class RecordReaderProcessorTest {
                 """, "Duplicate JSON name", 4);
         reject("package example;", "public record Item(@JsonName(\"ref\") String name) {}",
                 "Add @GenerateJsonReader", 3);
+    }
+
+    @Test
+    public void rejectsUnsupportedListItems() throws IOException {
+        for (String type : List.of("java.util.List", "java.util.List<java.util.List<String>>")) {
+            rejectComponent(type + " items", "Use List<T>");
+        }
+        for (String item : List.of("?", "? extends String", "Integer", "String[]", "java.util.Set<Long>")) {
+            rejectComponent("java.util.List<" + item + "> items", "Unsupported component type");
+        }
+    }
+
+    @Test
+    public void rejectsCyclesAtTheClosingEdge() throws IOException {
+        rejectComponent("Item next", "Recursive record reference");
+        reject("package example;", """
+                @GenerateJsonReader public record Item(java.util.List<Child> children) {
+                    public record Child(java.util.List<Item> parents) {}
+                }
+                """, "Recursive record reference", 4);
+    }
+
+    public record BinaryChild(@JsonName("bom-ref") String reference) {}
+
+    @Test
+    public void requiresAccessibleSourceRecords() throws IOException {
+        rejectComponent(BinaryChild.class.getCanonicalName() + " child", "Compile " + BinaryChild.class.getCanonicalName());
+        reject("package example;", """
+                @GenerateJsonReader public record Item(Child child) {
+                    private record Child(long id) {}
+                }
+                """, "public child record", 3);
+        reject("package example;", """
+                @GenerateJsonReader public record Item(Group.Child child) {
+                    private class Group { public record Child(long id) {} }
+                }
+                """, "public enclosing types", 3);
+        reject("package example;", """
+                @GenerateJsonReader public record Item(Child<String> child) {
+                    public record Child<T>(T value) {}
+                }
+                """, "non-generic child record", 3);
+    }
+
+    @Test
+    public void checksTheLongestPathEvenWhenTheLeafWasAlreadyResolved() throws IOException {
+        int maximum = JsonReadLimits.DEFAULT.maxDepth();
+        var declaration = new StringBuilder("""
+                @GenerateJsonReader public record Item(Leaf first, Node0 next) {
+                    public record Leaf(String id) {}
+                """);
+        // Root + (maximum - 2) intermediate records + the shared leaf.
+        for (int i = 0; i < maximum - 3; i++) {
+            declaration.append("public record Node").append(i).append("(Node").append(i + 1).append(" next) {}\n");
+        }
+        declaration.append("public record Node").append(maximum - 3).append("(Leaf last) {}\n}");
+        var root = temporary.newFolder().toPath();
+        var input = root.resolve("Item.java");
+        Files.writeString(input, "package example;\nimport de.grobmeier.jjson.annotation.*;\n" + declaration);
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        try (var files = compiler.getStandardFileManager(null, Locale.ROOT, null)) {
+            var task = compiler.getTask(null, files, null,
+                    List.of("--release", "17", "-proc:only", "-s", root.toString()),
+                    null, files.getJavaFileObjects(input));
+            task.setProcessors(List.of(new RecordReaderProcessor()));
+            assertTrue(task.call());
+        }
+        assertTrue(Files.exists(root.resolve("example/ItemReader.java")));
+        reject("package example;", declaration.toString().replace("Leaf last", "java.util.List<Leaf> last"),
+                "exceeds " + maximum + " containers", maximum + 2);
     }
 
     @Test

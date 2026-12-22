@@ -36,6 +36,11 @@ final class ReaderModel {
     }
 
     record Property(int index, String javaName, Value value, boolean trackPresence) {}
-    record Shape(String name, Map<String, Property> properties, List<String> required, boolean allowExtra) {}
+    record Shape(String name, String methodSuffix, Map<String, Property> properties,
+            List<String> required, boolean allowExtra) {
+        Shape(String name, Map<String, Property> properties, List<String> required, boolean allowExtra) {
+            this(name, name, properties, required, allowExtra);
+        }
+    }
     record Contract(String packageName, String readerName, Value root, Map<String, Shape> objects) {}
 }

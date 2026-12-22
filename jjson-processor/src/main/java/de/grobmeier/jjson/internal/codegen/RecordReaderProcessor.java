@@ -17,18 +17,11 @@ package de.grobmeier.jjson.internal.codegen;
 
 import de.grobmeier.jjson.annotation.GenerateJsonReader;
 import de.grobmeier.jjson.annotation.JsonName;
-import de.grobmeier.jjson.internal.codegen.ReaderModel.Contract;
-import de.grobmeier.jjson.internal.codegen.ReaderModel.Kind;
-import de.grobmeier.jjson.internal.codegen.ReaderModel.Property;
-import de.grobmeier.jjson.internal.codegen.ReaderModel.Shape;
-import de.grobmeier.jjson.internal.codegen.ReaderModel.Value;
 import java.io.BufferedReader;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.NoSuchFileException;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.HashSet;
 import java.util.Set;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
@@ -40,7 +33,6 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.tools.Diagnostic;
 import javax.tools.StandardLocation;
@@ -58,65 +50,56 @@ public final class RecordReaderProcessor extends AbstractProcessor {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
-        for (Element component : round.getElementsAnnotatedWith(JsonName.class)) {
-            if (component.getEnclosingElement().getAnnotation(GenerateJsonReader.class) == null) {
-                error(component, "Add @GenerateJsonReader to the record that uses @JsonName.");
-            }
-        }
+        var reachable = new HashSet<TypeElement>();
+        boolean complete = true;
         for (Element element : round.getElementsAnnotatedWith(GenerateJsonReader.class)) {
             if (!(element instanceof TypeElement type) || type.getKind() != ElementKind.RECORD
                     || !type.getModifiers().contains(Modifier.PUBLIC)
                     || type.getNestingKind() != NestingKind.TOP_LEVEL || !type.getTypeParameters().isEmpty()
                     || processingEnv.getElementUtils().getPackageOf(type).isUnnamed()) {
                 error(element, "Use @GenerateJsonReader on a public, top-level, non-generic record in a named package.");
+                complete = false;
                 continue;
             }
-            generate(type);
+            var compiler = new RecordCompiler(round.getRootElements(), this::error);
+            complete &= generate(type, compiler);
+            reachable.addAll(compiler.records());
+        }
+        // An invalid graph may leave legitimate child aliases unvisited.
+        if (!complete) {
+            return true;
+        }
+        for (Element component : round.getElementsAnnotatedWith(JsonName.class)) {
+            if (!reachable.contains(component.getEnclosingElement())) {
+                error(component, "Add @GenerateJsonReader to the root that uses this record.");
+            }
         }
         return true;
     }
 
-    private void generate(TypeElement record) {
+    private boolean generate(TypeElement record, RecordCompiler compiler) {
         String name = record.getSimpleName().toString();
         String packageName = processingEnv.getElementUtils().getPackageOf(record).getQualifiedName().toString();
         String reader = name + "Reader";
         String qualifiedName = packageName + "." + reader;
-        var fields = new LinkedHashMap<String, Property>();
-        for (var component : record.getRecordComponents()) {
-            String javaName = component.getSimpleName().toString();
-            JsonName alias = component.getAnnotation(JsonName.class);
-            String key = alias == null ? javaName : alias.value();
-            if (key.isEmpty()) {
-                error(component, "Specify a nonempty JSON name.");
-            } else if (fields.containsKey(key)) {
-                error(component, "Duplicate JSON name '" + key + "'. Use a unique name for each component.");
-            } else {
-                Value value = scalar(component.asType());
-                if (value == null) {
-                    error(component, "Unsupported component type " + component.asType()
-                            + ". Use String, boolean, Boolean, long, Long or BigDecimal.");
-                } else {
-                    fields.put(key, new Property(fields.size(), javaName, value, false));
-                }
-            }
+        var contract = compiler.compile(record, packageName, reader);
+        if (contract == null) {
+            return false;
         }
-        if (fields.size() != record.getRecordComponents().size()) {
-            return;
-        }
-        var shape = new Shape(name, fields, List.copyOf(fields.keySet()), true);
-        var root = new Value(Kind.OBJECT, name, false, null, null, null, null);
-        var contract = new Contract(packageName, reader, root, Map.of(name, shape));
         try {
             if (!canGenerate(packageName, reader)) {
                 error(record, "Cannot generate " + qualifiedName + ". The type or source file already exists.");
-                return;
+                return false;
             }
-            try (var writer = processingEnv.getFiler().createSourceFile(qualifiedName, record).openWriter()) {
+            var origins = compiler.records().toArray(Element[]::new);
+            try (var writer = processingEnv.getFiler().createSourceFile(qualifiedName, origins).openWriter()) {
                 writer.write(ReaderSource.forRecord(contract));
             }
         } catch (IOException failure) {
             error(record, "Cannot generate " + qualifiedName + ". " + failure.getMessage());
+            return false;
         }
+        return true;
     }
 
     // A repeat javac invocation can put its own previous classes on the class path.
@@ -131,23 +114,6 @@ public final class RecordReaderProcessor extends AbstractProcessor {
         } catch (FileNotFoundException | NoSuchFileException absent) {
             return processingEnv.getElementUtils().getTypeElement(packageName + "." + reader) == null;
         }
-    }
-
-    private Value scalar(TypeMirror type) {
-        String name = switch (type.getKind()) {
-            case LONG -> "long";
-            case BOOLEAN -> "boolean";
-            case DECLARED -> ((TypeElement) processingEnv.getTypeUtils().asElement(type)).getQualifiedName().toString();
-            default -> "";
-        };
-        Kind kind = switch (name) {
-            case "java.lang.String" -> Kind.STRING;
-            case "boolean", "java.lang.Boolean" -> Kind.BOOLEAN;
-            case "long", "java.lang.Long" -> Kind.INTEGER;
-            case "java.math.BigDecimal" -> Kind.NUMBER;
-            default -> null;
-        };
-        return kind == null ? null : new Value(kind, name, false, null, null, null, null);
     }
 
     private void error(Element element, String message) {

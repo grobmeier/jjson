@@ -67,6 +67,13 @@ public final class ReaderSource {
                 readers.add(fields(shape));
             }
             if (!declareRecords) {
+                for (Property property : shape.properties().values()) {
+                    if (property.value().kind() == Kind.ARRAY) {
+                        String method = collectionName(shape, property);
+                        String expression = read(property.value().item(), null);
+                        readers.add(array(method, property.value(), true, expression).indent(4).stripTrailing());
+                    }
+                }
                 readers.add(object(shape));
                 continue;
             }
@@ -112,7 +119,7 @@ public final class ReaderSource {
             addCollection(readers, method, root, true);
             rootCall = "reader." + method + "(0)";
         } else {
-            rootCall = "reader.read" + root.javaType() + "(0)";
+            rootCall = "reader.read" + methodSuffix(root) + "(0)";
         }
         if (root.nullable()) {
             rootCall = "reader.takeNull() ? null : " + rootCall;
@@ -124,12 +131,11 @@ public final class ReaderSource {
         constants.forEach((value, field) -> bounds.add("    private static final java.math.BigDecimal "
                 + field + " = new java.math.BigDecimal(" + literal(value.toString()) + ");"));
         String name = contract.readerName();
-        String imports = declareRecords ? """
-                import de.grobmeier.jjson.stream.JsonCursor;
+        String imports = (declareRecords ? "import de.grobmeier.jjson.stream.JsonCursor;\n" : "") + """
                 import java.util.ArrayList;
                 import java.util.List;
 
-                """ : "";
+                """;
         String cursor = declareRecords ? "JsonCursor" : "de.grobmeier.jjson.stream.JsonCursor";
         return """
                 %s
@@ -247,7 +253,7 @@ public final class ReaderSource {
                         }
                         expect(':');
                         return field;
-                    }""".formatted(shape.name(), directNames(shape), decode, decodedCases, asciiCases);
+                    }""".formatted(shape.methodSuffix(), directNames(shape), decode, decodedCases, asciiCases);
     }
 
     private String object(Shape shape) {
@@ -261,7 +267,7 @@ public final class ReaderSource {
                                 throw unexpectedMember();
                             }
                             return new %s();
-                        }""".formatted(shape.name(), shape.name(), shape.name()).indent(4).stripTrailing();
+                        }""".formatted(shape.name(), shape.methodSuffix(), shape.name()).indent(4).stripTrailing();
         }
         var declarations = new StringJoiner("\n");
         var cases = new StringJoiner("\n");
@@ -320,8 +326,12 @@ public final class ReaderSource {
                         }
                 %s
                         return new %s(%s);
-                    }""".formatted(shape.name(), shape.name(), declarations, shape.name(), cases, extra, required,
+                    }""".formatted(shape.name(), shape.methodSuffix(), declarations, shape.methodSuffix(), cases, extra, required,
                             shape.name(), arguments);
+    }
+
+    private String methodSuffix(Value value) {
+        return contract.objects().get(value.javaType()).methodSuffix();
     }
 
     private String read(Value value, String collectionMethod) {
@@ -335,7 +345,7 @@ public final class ReaderSource {
                 yield range == null ? method + "()" : method + "(" + bound(range.lower()) + ", "
                         + bound(range.upper()) + ")";
             }
-            case OBJECT -> "read" + value.javaType() + "(depth + 1)";
+            case OBJECT -> "read" + methodSuffix(value) + "(depth + 1)";
             case ARRAY, MAP -> collectionMethod + "(depth + 1)";
         };
         String expression = value.nullable() ? "takeNull() ? null : " + call : call;
@@ -405,7 +415,7 @@ public final class ReaderSource {
 
     private static String collectionName(Shape shape, Property property) {
         String prefix = property.value().kind() == Kind.MAP ? "map" : "array";
-        return prefix + shape.name() + "_" + property.index();
+        return prefix + shape.methodSuffix() + "_" + property.index();
     }
 
     private void addCollection(StringJoiner readers, String method, Value value, boolean root) {
@@ -500,11 +510,11 @@ public final class ReaderSource {
         return (array.item().nullable() ? "JsonCursor.copyNullableItems(" : "List.copyOf(") + expression + ")";
     }
 
-    private String array(String method, Value array, boolean root, String expression) {
+    private String array(String method, Value array, boolean copy, String expression) {
         Value item = array.item();
         var size = array.size();
-        // Property lists are copied in record constructors, including for direct Java callers.
-        String result = root ? copyList(array, "values") : "values";
+        // Only generated record constructors make their own defensive copy.
+        String result = copy ? copyList(array, "values") : "values";
         String empty = "return List.of();";
         int upper = size == null ? Integer.MAX_VALUE : size.max();
         String lower = "";
