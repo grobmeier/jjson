@@ -20,7 +20,7 @@ import de.grobmeier.jjson.internal.codegen.ReaderModel.Property;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Shape;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Value;
 
-/** Generate the same private response encoder for both HTTP adapters. */
+/** Generate the record encoder shared by standalone writers and HTTP adapters. */
 final class ResponseBodySource {
     private final Contract contract;
     private final StringBuilder code = new StringBuilder();
@@ -30,15 +30,36 @@ final class ResponseBodySource {
     }
 
     static String forRecord(Contract contract, int maxBytes) {
-        return new ResponseBodySource(contract).emit(maxBytes);
+        return "    private volatile int capacity = 256;\n" + encoder(contract, maxBytes);
     }
 
-    private String emit(int maxBytes) {
-        line(1, "private volatile int capacity = 256;");
+    static String encoder(Contract contract, int maxBytes) {
+        return new ResponseBodySource(contract).emit(maxBytes, null);
+    }
+
+    static String forList(Contract contract, int maxBytes, int maxItems) {
+        return "    private volatile int capacity = 256;\n" + new ResponseBodySource(contract).emit(maxBytes, maxItems);
+    }
+
+    private String emit(int maxBytes, Integer maxItems) {
         line(1, "private static final class ResponseBody extends de.grobmeier.jjson.stream.JsonResponseBuffer {");
-        line(2, "ResponseBody(" + contract.root().javaType() + " value, int capacity) {");
+        String type = contract.root().javaType();
+        String input = maxItems == null ? type : "java.util.List<" + type + ">";
+        line(2, "ResponseBody(" + input + " value, int capacity) {");
         line(3, "super(" + maxBytes + ", capacity);");
-        writeValue(contract.root(), "value", 3);
+        if (maxItems == null) {
+            writeValue(contract.root(), "value", 3);
+        } else {
+            line(3, "beginArray();");
+            line(3, "int index = 0;");
+            line(3, "for (var item : value) {");
+            line(4, "if (index >= " + maxItems + ") throw new IllegalArgumentException(\"Too many items\");");
+            line(4, "element(index++);");
+            line(4, "java.util.Objects.requireNonNull(item);");
+            writeValue(contract.root(), "item", 4);
+            line(3, "}");
+            line(3, "endArray();");
+        }
         line(2, "}");
         for (Shape shape : contract.objects().values()) {
             code.append('\n');
@@ -95,15 +116,23 @@ final class ResponseBodySource {
             line(level, "if (" + name + " == null) {");
             line(level + 1, "scalar(null);");
             line(level, "} else {");
-            writeValue(type, name, level + 1);
+            writeField(property, name, level + 1);
             line(level, "}");
         } else {
-            if (!type.javaType().equals("long") && !type.javaType().equals("boolean")) {
+            if (!type.javaType().equals("int") && !type.javaType().equals("long") && !type.javaType().equals("boolean")) {
                 line(level, "java.util.Objects.requireNonNull(" + name + ");");
             }
-            writeValue(type, name, level);
+            writeField(property, name, level);
         }
         if (present != null) line(3, "}");
+    }
+
+    private void writeField(Property property, String value, int level) {
+        if (property.token() != null) {
+            line(level, "integer(" + value + ", " + property.token().arguments() + ");");
+        } else {
+            writeValue(property.value(), value, level);
+        }
     }
 
     private void writeValue(Value type, String value, int level) {
@@ -124,7 +153,7 @@ final class ResponseBodySource {
             }
             case INT32, INTEGER -> line(level, "integer(" + value + ");");
             case BOOLEAN, STRING, NUMBER -> line(level, "scalar(" + value + ");");
-            case MAP -> throw new IllegalArgumentException("Record components cannot be maps.");
+            case MAP -> line(level, "dynamicObject(" + value + ");");
         }
     }
 

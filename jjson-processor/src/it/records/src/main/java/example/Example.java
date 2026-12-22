@@ -26,6 +26,10 @@ public class Example {
         if (!component.equals(new Component("c1", "lib", "1"))) {
             throw new AssertionError(component);
         }
+        String text = ComponentWriter.writeString(component);
+        if (!text.equals("{\"bom-ref\":\"c1\",\"name\":\"lib\",\"version\":\"1\"}")) {
+            throw new AssertionError(text);
+        }
         System.out.println(component);
     }
 }

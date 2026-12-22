@@ -12,7 +12,7 @@ and keep the version on the plugin.
 
 ```xml
 <properties>
-  <jjson.version>13.4.0</jjson.version>
+  <jjson.version>13.5.0</jjson.version>
 </properties>
 ```
 
@@ -153,7 +153,7 @@ or array, JSON null returns Java null. The reader rejects trailing input
 after any root value.
 
 To process one item at a time, set both the plugin and runtime to
-`13.4.0` and regenerate the reader. Version 12 supports
+`13.5.0` and regenerate the reader. Version 12 supports
 the list API. The new `forEach` overloads apply only to root arrays.
 
 ```java

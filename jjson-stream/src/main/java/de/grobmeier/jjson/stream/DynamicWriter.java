@@ -25,8 +25,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
-final class DynamicWriter extends Utf8Output {
+final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Object> {
     private final Map<Class<?>, List<JsonOutputs.Field>> registry;
     private static final int MAX_RETAINED = 8192;
     private static final ThreadLocal<byte[]> SCRATCH = new ThreadLocal<>();
@@ -34,6 +35,7 @@ final class DynamicWriter extends Utf8Output {
     private String[] recentKeys;
     private int[] keyOffsets;
     private Frame[] stack = new Frame[4];
+    private int ancestors;
     private int depth;
 
     // Reuse a frame for sibling nodes, including objects in long lists.
@@ -76,6 +78,34 @@ final class DynamicWriter extends Utf8Output {
         this.registry = registry;
     }
 
+    // One writer per response. Earlier key offsets stay valid when the parent grows its array.
+    void append(Utf8Output parent, Map<String, Object> value, int ancestors) {
+        this.ancestors = ancestors;
+        output = parent.output;
+        size = parent.size;
+        // The parser returns LinkedHashMap. Only the exact class has trusted key and traversal semantics.
+        if (value.getClass() == LinkedHashMap.class) {
+            if (ancestors >= config.limits().maxDepth()) {
+                throw new IllegalArgumentException("Maximum nesting depth exceeded");
+            }
+            if (stack[0] == null) stack[0] = new Frame();
+            Frame root = stack[0];
+            root.owner = value;
+            root.count = 0;
+            depth = 1;
+            put('{');
+            value.forEach(this);
+            put('}');
+            depth = 0;
+            root.owner = null;
+        } else {
+            render(value);
+        }
+        parent.output = output;
+        parent.size = size;
+        output = null;
+    }
+
     byte[] encode(Object root) {
         byte[] reusable = SCRATCH.get();
         if (reusable != null) SCRATCH.set(null); // Allow a getter to call the codec again.
@@ -98,9 +128,20 @@ final class DynamicWriter extends Utf8Output {
         destination.write(output, 0, size);
     }
 
+    @Override
+    public void accept(Object key, Object entry) {
+        if (!(key instanceof String name)) throw new IllegalArgumentException("Expected a string key");
+        if (stack[0].count >= config.maxProperties()) throw new IllegalArgumentException("Too many object properties");
+        if (stack[0].count++ > 0) put(',');
+        quoted(name);
+        put(':');
+        render(entry);
+    }
+
     private void render(Object root) {
+        int base = depth;
         value(root);
-        while (depth != 0) {
+        while (depth != base) {
             Frame frame = stack[depth - 1];
             boolean object = frame.object;
             if (!frame.entries.hasNext()) {
@@ -154,7 +195,7 @@ final class DynamicWriter extends Utf8Output {
             if (fields == null && !(item instanceof Map<?, ?> || item instanceof List<?>)) {
                 throw new IllegalArgumentException("Unsupported JSON value type");
             }
-            if (depth >= config.limits().maxDepth()) {
+            if (ancestors + depth >= config.limits().maxDepth()) {
                 throw new IllegalArgumentException("Maximum nesting depth exceeded");
             }
             for (int i = 0; i < depth; i++) {

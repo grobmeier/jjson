@@ -16,7 +16,9 @@
 package example;
 
 import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.GenerateJsonWriter;
 import de.grobmeier.jjson.annotation.JsonName;
 
 @GenerateJsonReader
+@GenerateJsonWriter
 public record Component(@JsonName("bom-ref") String reference, String name, String version) {}

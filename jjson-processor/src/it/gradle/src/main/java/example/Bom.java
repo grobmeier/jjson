@@ -16,8 +16,10 @@
 package example;
 
 import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.GenerateJsonWriter;
 import de.grobmeier.jjson.annotation.JsonName;
 import java.util.List;
 
 @GenerateJsonReader
+@GenerateJsonWriter
 public record Bom(@JsonName("components") List<Component> components) {}

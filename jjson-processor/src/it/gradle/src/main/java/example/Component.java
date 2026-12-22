@@ -15,8 +15,10 @@
  */
 package example;
 
+import de.grobmeier.jjson.annotation.JsonIntegerToken;
 import de.grobmeier.jjson.annotation.JsonName;
 import de.grobmeier.jjson.annotation.JsonNullable;
 import de.grobmeier.jjson.annotation.JsonOptional;
 
-public record Component(@JsonName("bom-ref") String reference, @JsonOptional @JsonNullable String version) {}
+public record Component(@JsonName("bom-ref") String reference, @JsonIntegerToken(max=2) long revision,
+                        @JsonOptional @JsonNullable String version) {}

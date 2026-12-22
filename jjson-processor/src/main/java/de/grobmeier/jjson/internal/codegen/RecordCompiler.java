@@ -15,10 +15,15 @@
  */
 package de.grobmeier.jjson.internal.codegen;
 
+import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.JsonDynamicObject;
+import de.grobmeier.jjson.annotation.JsonIntegerToken;
 import de.grobmeier.jjson.annotation.JsonName;
 import de.grobmeier.jjson.annotation.JsonNullable;
 import de.grobmeier.jjson.annotation.JsonOptional;
+import de.grobmeier.jjson.annotation.SpringMvcListWriter;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Contract;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.IntegerToken;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Kind;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Property;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Shape;
@@ -46,6 +51,7 @@ final class RecordCompiler {
     // Include the longest remaining path when reusing a type at another depth.
     private record Resolved(Value value, int height) {}
 
+    private boolean reading;
     private final BiConsumer<Element, String> error;
     private final Map<TypeElement, Resolved> types = new LinkedHashMap<>();
     private final Map<String, Shape> shapes = new LinkedHashMap<>();
@@ -59,7 +65,9 @@ final class RecordCompiler {
     }
 
     Contract compile(TypeElement root, String packageName, String reader) {
-        Resolved result = object(root, root, 0);
+        reading = root.getAnnotation(GenerateJsonReader.class) != null;
+        int ancestors = root.getAnnotation(SpringMvcListWriter.class) == null ? 0 : 1;
+        Resolved result = object(root, root, ancestors);
         return result == null ? null : new Contract(packageName, reader, result.value(), shapes);
     }
 
@@ -111,7 +119,20 @@ final class RecordCompiler {
             }
             // Nullability belongs to this use of a child, not its cached record type.
             Value value = nullable ? field.value().asNullable() : field.value();
-            fields.put(key, new Property(fields.size(), javaName, value, trackPresence));
+            JsonIntegerToken rule = component.getAnnotation(JsonIntegerToken.class);
+            IntegerToken token = null;
+            if (rule != null) {
+                if (value.kind() != Kind.INTEGER) {
+                    error.accept(component, "Use @JsonIntegerToken only on long, Long or JsonField<Long>.");
+                    return null;
+                }
+                if (rule.min() > rule.max()) {
+                    error.accept(component, "Set @JsonIntegerToken min to a value less than or equal to max.");
+                    return null;
+                }
+                token = new IntegerToken(rule.min(), rule.max());
+            }
+            fields.put(key, new Property(fields.size(), javaName, value, trackPresence, token));
         }
         String name = type.getQualifiedName().toString();
         shapes.put(name, new Shape(name, suffix, fields, List.copyOf(required), true));
@@ -123,8 +144,25 @@ final class RecordCompiler {
     private Resolved componentValue(RecordComponentElement component, int depth,
             boolean needsReference, boolean trackPresence) {
         TypeMirror fieldType = component.asType();
+        if (component.getAnnotation(JsonDynamicObject.class) != null) {
+            if (reading) {
+                error.accept(component, "Use @JsonDynamicObject only in writer graphs.");
+                return null;
+            }
+            if (!named(fieldType, "java.util.Map") || !(fieldType instanceof DeclaredType map)
+                    || map.getTypeArguments().size() != 2
+                    || !named(map.getTypeArguments().get(0), "java.lang.String")
+                    || !named(map.getTypeArguments().get(1), "java.lang.Object")) {
+                error.accept(component, "Use @JsonDynamicObject only on Map<String, Object>.");
+                return null;
+            }
+            if (depth >= MAX_CONTAINERS) return tooDeep(component);
+            return new Resolved(new Value(Kind.MAP, "java.util.Map<java.lang.String, java.lang.Object>",
+                    false, null, null, null, null), 1);
+        }
         if (needsReference && fieldType.getKind().isPrimitive()) {
             String suggestion = switch (fieldType.getKind()) {
+                case INT -> "Integer";
                 case LONG -> "Long";
                 case BOOLEAN -> "Boolean";
                 default -> "a supported reference type";
@@ -143,9 +181,13 @@ final class RecordCompiler {
         return resolve(fieldType, component, depth, false);
     }
 
-    private static boolean isJsonField(TypeMirror type) {
+    private static boolean named(TypeMirror type, String name) {
         return type instanceof DeclaredType declared
-                && ((TypeElement) declared.asElement()).getQualifiedName().contentEquals(ReaderModel.FIELD_TYPE);
+                && ((TypeElement) declared.asElement()).getQualifiedName().contentEquals(name);
+    }
+
+    private static boolean isJsonField(TypeMirror type) {
+        return named(type, ReaderModel.FIELD_TYPE);
     }
 
     private boolean isAccessibleRecord(TypeElement type, Element site) {
@@ -173,6 +215,7 @@ final class RecordCompiler {
 
     private Resolved resolve(TypeMirror type, RecordComponentElement site, int depth, boolean listItem) {
         String name = switch (type.getKind()) {
+            case INT -> "int";
             case LONG -> "long";
             case BOOLEAN -> "boolean";
             default -> "";
@@ -198,7 +241,7 @@ final class RecordCompiler {
         Kind kind = switch (name) {
             case "java.lang.String" -> Kind.STRING;
             case "boolean", "java.lang.Boolean" -> Kind.BOOLEAN;
-            case "java.lang.Integer" -> Kind.INT32;
+            case "int", "java.lang.Integer" -> Kind.INT32;
             case "long", "java.lang.Long" -> Kind.INTEGER;
             case "java.math.BigDecimal" -> Kind.NUMBER;
             default -> null;

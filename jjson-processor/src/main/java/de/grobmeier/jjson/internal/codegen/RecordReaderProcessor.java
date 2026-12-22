@@ -16,11 +16,15 @@
 package de.grobmeier.jjson.internal.codegen;
 
 import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.GenerateJsonWriter;
 import de.grobmeier.jjson.annotation.JakartaRestReader;
 import de.grobmeier.jjson.annotation.JakartaRestWriter;
+import de.grobmeier.jjson.annotation.JsonDynamicObject;
+import de.grobmeier.jjson.annotation.JsonIntegerToken;
 import de.grobmeier.jjson.annotation.JsonName;
 import de.grobmeier.jjson.annotation.JsonNullable;
 import de.grobmeier.jjson.annotation.JsonOptional;
+import de.grobmeier.jjson.annotation.SpringMvcListWriter;
 import de.grobmeier.jjson.annotation.SpringMvcReader;
 import de.grobmeier.jjson.annotation.SpringMvcWriter;
 import java.io.BufferedReader;
@@ -46,14 +50,18 @@ import javax.lang.model.util.ElementFilter;
 import javax.tools.Diagnostic;
 import javax.tools.StandardLocation;
 
-/** Generates record readers and explicitly selected HTTP adapters. */
+/** Generates record readers, writers and explicitly selected HTTP adapters. */
 @SupportedAnnotationTypes({
         "de.grobmeier.jjson.annotation.GenerateJsonReader",
+        "de.grobmeier.jjson.annotation.GenerateJsonWriter",
         "de.grobmeier.jjson.annotation.JakartaRestReader",
         "de.grobmeier.jjson.annotation.JakartaRestWriter",
+        "de.grobmeier.jjson.annotation.JsonDynamicObject",
+        "de.grobmeier.jjson.annotation.JsonIntegerToken",
         "de.grobmeier.jjson.annotation.JsonName",
         "de.grobmeier.jjson.annotation.JsonOptional",
         "de.grobmeier.jjson.annotation.JsonNullable",
+        "de.grobmeier.jjson.annotation.SpringMvcListWriter",
         "de.grobmeier.jjson.annotation.SpringMvcReader",
         "de.grobmeier.jjson.annotation.SpringMvcWriter"
 })
@@ -72,6 +80,8 @@ public final class RecordReaderProcessor extends AbstractProcessor {
         var checkedOutputs = new HashSet<TypeElement>();
         boolean complete = true;
         var roots = new LinkedHashSet<Element>(round.getElementsAnnotatedWith(GenerateJsonReader.class));
+        roots.addAll(round.getElementsAnnotatedWith(GenerateJsonWriter.class));
+        roots.addAll(round.getElementsAnnotatedWith(SpringMvcListWriter.class));
         roots.addAll(round.getElementsAnnotatedWith(SpringMvcWriter.class));
         roots.addAll(round.getElementsAnnotatedWith(JakartaRestWriter.class));
         for (var adapter : List.of(JakartaRestReader.class, SpringMvcReader.class)) {
@@ -86,7 +96,7 @@ public final class RecordReaderProcessor extends AbstractProcessor {
         for (Element element : roots) {
             if (!(element instanceof TypeElement type) || type.getKind() != ElementKind.RECORD
                     || !type.getModifiers().contains(Modifier.PUBLIC)
-                    || type.getNestingKind() != NestingKind.TOP_LEVEL || !type.getTypeParameters().isEmpty()
+                    || !validRoot(type) || !type.getTypeParameters().isEmpty()
                     || processingEnv.getElementUtils().getPackageOf(type).isUnnamed()) {
                 error(element, "Use a public, top-level, non-generic record in a named package.");
                 complete = false;
@@ -95,7 +105,9 @@ public final class RecordReaderProcessor extends AbstractProcessor {
             var compiler = new RecordCompiler(this::error);
             complete &= generate(type, compiler);
             reachable.addAll(compiler.records());
-            if (type.getAnnotation(SpringMvcWriter.class) != null || type.getAnnotation(JakartaRestWriter.class) != null) {
+            if (type.getAnnotation(GenerateJsonWriter.class) != null || type.getAnnotation(SpringMvcWriter.class) != null
+                    || type.getAnnotation(SpringMvcListWriter.class) != null
+                    || type.getAnnotation(JakartaRestWriter.class) != null) {
                 for (TypeElement model : compiler.records()) {
                     if (checkedOutputs.add(model)) warnAboutJackson(model);
                 }
@@ -106,9 +118,10 @@ public final class RecordReaderProcessor extends AbstractProcessor {
             return true;
         }
         for (Element component : round.getElementsAnnotatedWithAny(
-                Set.of(JsonName.class, JsonOptional.class, JsonNullable.class))) {
+                Set.of(JsonDynamicObject.class, JsonIntegerToken.class, JsonName.class,
+                        JsonOptional.class, JsonNullable.class))) {
             if (!reachable.contains(component.getEnclosingElement())) {
-                error(component, "Add @GenerateJsonReader or an HTTP writer annotation to the root that uses this record.");
+                error(component, "Add @GenerateJsonReader, @GenerateJsonWriter or an HTTP writer annotation to the root that uses this record.");
             }
         }
         return true;
@@ -126,9 +139,9 @@ public final class RecordReaderProcessor extends AbstractProcessor {
         }
         if (!annotations.isEmpty()) {
             processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
-                    "JJSON HTTP writers ignore " + String.join(", ", annotations)
-                            + " on " + model.getQualifiedName() + ". All record components can appear in the response."
-                            + " Use a dedicated public response record.", model);
+                    "JJSON record writers ignore " + String.join(", ", annotations)
+                            + " on " + model.getQualifiedName() + ". All record components can appear in the output."
+                            + " Use a dedicated output record.", model);
         }
     }
 
@@ -144,8 +157,24 @@ public final class RecordReaderProcessor extends AbstractProcessor {
         }
     }
 
+    private static boolean validRoot(TypeElement type) {
+        if (type.getNestingKind() == NestingKind.TOP_LEVEL) return true;
+        return type.getNestingKind() == NestingKind.MEMBER
+                && type.getEnclosingElement() instanceof TypeElement owner
+                && owner.getKind() == ElementKind.CLASS && owner.getNestingKind() == NestingKind.TOP_LEVEL
+                && owner.getModifiers().contains(Modifier.PUBLIC) && owner.getTypeParameters().isEmpty()
+                && type.getAnnotation(SpringMvcWriter.class) != null
+                && type.getAnnotation(GenerateJsonReader.class) == null
+                && type.getAnnotation(GenerateJsonWriter.class) == null
+                && type.getAnnotation(JakartaRestWriter.class) == null
+                && type.getAnnotation(SpringMvcListWriter.class) == null;
+    }
+
     private boolean generate(TypeElement record, RecordCompiler compiler) {
         String name = record.getSimpleName().toString();
+        if (record.getNestingKind() == NestingKind.MEMBER) {
+            name = record.getEnclosingElement().getSimpleName() + "_" + name;
+        }
         String packageName = processingEnv.getElementUtils().getPackageOf(record).getQualifiedName().toString();
         String reader = name + "Reader";
         var contract = compiler.compile(record, packageName, reader);
@@ -155,6 +184,13 @@ public final class RecordReaderProcessor extends AbstractProcessor {
         var outputs = new ArrayList<Output>();
         if (record.getAnnotation(GenerateJsonReader.class) != null) {
             outputs.add(new Output(reader, ReaderSource.RECORD_HEADER, ReaderSource.forRecord(contract)));
+        }
+        var writer = record.getAnnotation(GenerateJsonWriter.class);
+        if (writer != null) {
+            if (!validLimit(record, "@GenerateJsonWriter", writer.maxBytes())) return false;
+            String companion = name + "Writer";
+            outputs.add(new Output(companion, WriterSource.HEADER,
+                    WriterSource.forRecord(contract, companion, writer.maxBytes())));
         }
         var rest = record.getAnnotation(JakartaRestReader.class);
         if (rest != null) {
@@ -187,6 +223,17 @@ public final class RecordReaderProcessor extends AbstractProcessor {
             outputs.add(new Output(name + "HttpMessageConverter", SpringMvcSource.HEADER,
                     SpringMvcSource.forRecord(contract, name, mvc, mvcWriter)));
         }
+        var list = record.getAnnotation(SpringMvcListWriter.class);
+        if (list != null) {
+            if (!validAdapter(record, "@SpringMvcListWriter", list.maxBytes(),
+                    "org.springframework.http.converter.GenericHttpMessageConverter", "Spring Web")) return false;
+            if (list.maxItems() < 0 || list.maxItems() > 65_536) {
+                error(record, "Set @SpringMvcListWriter maxItems to a value from 0 to 65536.");
+                return false;
+            }
+            outputs.add(new Output(name + "ListHttpMessageConverter", SpringMvcSource.LIST_HEADER,
+                    SpringMvcSource.forList(contract, name, list)));
+        }
         String qualifiedName = null;
         try {
             // Check every output before writing any file.
@@ -211,11 +258,16 @@ public final class RecordReaderProcessor extends AbstractProcessor {
 
     private record Output(String name, String header, String source) {}
 
-    private boolean validAdapter(TypeElement record, String annotation, int limit, String api, String dependency) {
+    private boolean validLimit(TypeElement record, String annotation, int limit) {
         if (limit < 1 || limit == Integer.MAX_VALUE) {
             error(record, "Set " + annotation + " maxBytes to a value from 1 to 2147483646.");
             return false;
         }
+        return true;
+    }
+
+    private boolean validAdapter(TypeElement record, String annotation, int limit, String api, String dependency) {
+        if (!validLimit(record, annotation, limit)) return false;
         if (processingEnv.getElementUtils().getTypeElement(api) == null) {
             error(record, "Add " + dependency + " to the application compile classpath for " + annotation + ".");
             return false;

@@ -523,6 +523,43 @@ public abstract class JsonCursor {
         return (int) value;
     }
 
+    /** Read a signed 64-bit integer token with inclusive bounds. */
+    protected final long readIntegerToken(long min, long max) {
+        int start = valueOffset();
+        int first = peek();
+        if (first != '-' && (first < '0' || first > '9')) {
+            throw typeError("integer", "Expected an integer token");
+        }
+        // Validate the entire number before distinguishing type, overflow and component bounds.
+        int stop = numberEnd(start);
+        if (stop < end && !isDelimiter(source[stop])) {
+            position = stop;
+            throw error("Invalid integer token");
+        }
+        boolean negative = first == '-';
+        // Accumulate negatively so Long.MIN_VALUE fits. Keep checking for a decimal or exponent on overflow.
+        long limit = negative ? Long.MIN_VALUE : -Long.MAX_VALUE;
+        long value = 0;
+        boolean overflow = false;
+        for (int i = negative ? start + 1 : start; i < stop; i++) {
+            int digit = source[i] - '0';
+            if (digit < 0 || digit > 9) {
+                throw typeError("integer", "Expected an integer token");
+            }
+            if (value < limit / 10 || value * 10 < limit + digit) {
+                overflow = true;
+            } else if (!overflow) {
+                value = value * 10 - digit;
+            }
+        }
+        if (overflow) throw failure(Code.INTEGER_RANGE, "Expected a signed 64-bit integer", start);
+        if (!negative) value = -value;
+        if (value < min) throw failure(Code.MINIMUM, "Number below the lower bound", start);
+        if (value > max) throw failure(Code.MAXIMUM, "Number above the upper bound", start);
+        position = stop;
+        return value;
+    }
+
     protected final long readInteger() {
         // Up to 18 digits fit in a long. Let the existing exact conversion handle
         // larger tokens, fractions, exponents and malformed input.
