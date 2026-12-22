@@ -20,7 +20,7 @@
     <parent>
         <artifactId>parent</artifactId>
         <groupId>de.grobmeier.json</groupId>
-        <version>13.4.0</version>
+        <version>13.4.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>jjson</artifactId>

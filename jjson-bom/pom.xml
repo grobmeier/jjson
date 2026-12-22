@@ -4,7 +4,7 @@
     <parent>
         <groupId>de.grobmeier.json</groupId>
         <artifactId>parent</artifactId>
-        <version>13.4.0</version>
+        <version>13.4.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>jjson-bom</artifactId>
