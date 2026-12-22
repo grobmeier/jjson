@@ -26,13 +26,22 @@ import java.util.Map;
  * document. The processor checks the record graph and nesting depth at compile time.
  */
 public abstract class JsonResponseBuffer extends Utf8Output {
+    private static final int MAX_SCRATCH = 32 * 1024;
+    private static final ThreadLocal<byte[]> SCRATCH = new ThreadLocal<>();
+    private boolean sent;
     private int depth;
+    private DynamicWriter dynamic;
 
     /** Create a response with the default value limits and a separate byte limit. */
     protected JsonResponseBuffer(int maxBytes, int hint) {
         super(responseLimits(maxBytes));
-        // Streams can retain the array. Share only a bounded size estimate.
-        output = new byte[Math.min(maxBytes, Math.max(64, Math.min(hint, 65536)))];
+        byte[] scratch = SCRATCH.get();
+        if (scratch != null && scratch.length <= maxBytes) {
+            SCRATCH.set(null);
+            output = scratch;
+        } else {
+            output = new byte[Math.min(maxBytes, Math.max(64, Math.min(hint, 65536)))];
+        }
     }
 
     /** Estimate the next initial capacity with some room for variation. */
@@ -61,7 +70,14 @@ public abstract class JsonResponseBuffer extends Utf8Output {
 
     /** Append a JSON object within the current document's byte and nesting limits. */
     protected final void dynamicObject(Map<String, Object> value) {
-        DynamicWriter.append(this, value, depth);
+        if (dynamic == null) dynamic = new DynamicWriter(config);
+        try {
+            dynamic.append(this, value, depth);
+        } catch (RuntimeException failure) {
+            // Discard any open traversal frames on failure.
+            dynamic = null;
+            throw failure;
+        }
     }
 
     /** Emit the next property name. Count only the properties present in this record. */
@@ -96,20 +112,7 @@ public abstract class JsonResponseBuffer extends Utf8Output {
 
     /** Write an integer without boxing or allocating a decimal string. */
     protected final void integer(long value) {
-        // Keep the magnitude negative so the minimum long is representable.
-        long digits = value > 0 ? -value : value;
-        int length = value < 0 ? 2 : 1;
-        for (long n = digits; n <= -10; n /= 10) length++;
-        if (length > config.maxNumberChars()) throw new IllegalArgumentException("Number too long");
-        reserve(length);
-        int end = size + length;
-        int index = end;
-        do {
-            output[--index] = (byte) ('0' - digits % 10);
-            digits /= 10;
-        } while (digits != 0);
-        if (value < 0) output[size] = '-';
-        size = end;
+        signedInteger(value);
     }
 
     /** Encode a scalar or an explicit null. */
@@ -133,6 +136,15 @@ public abstract class JsonResponseBuffer extends Utf8Output {
 
     /** Send the encoded bytes without closing or flushing the transport. */
     public final void sendTo(OutputStream destination) throws IOException {
+        // A stream can retain the array or start another write on this thread.
+        // Return only an erased private buffer, never a buffer exposed to the transport.
+        if (!sent && output.length >= 1024 && output.length <= MAX_SCRATCH) {
+            byte[] scratch = output;
+            output = Arrays.copyOf(scratch, size);
+            Arrays.fill(scratch, 0, size, (byte) 0);
+            SCRATCH.set(scratch);
+        }
+        sent = true;
         destination.write(output, 0, size);
     }
 }

@@ -22,6 +22,12 @@ import java.util.Arrays;
 /** Shared bounded UTF-8 encoding for dynamic values and generated HTTP responses. */
 abstract class Utf8Output {
     private static final String HEX = "0123456789abcdef";
+    private static final boolean[] PLAIN = new boolean[128];
+    static {
+        Arrays.fill(PLAIN, 32, 128, true);
+        PLAIN['"'] = PLAIN['\\'] = PLAIN['<'] = PLAIN['>'] = PLAIN['&'] = false;
+    }
+
     final DynamicJson config;
     byte[] output;
     int size;
@@ -30,7 +36,28 @@ abstract class Utf8Output {
         this.config = config;
     }
 
+    final void signedInteger(long value) {
+        // Keep the magnitude negative so the minimum long is representable.
+        long digits = value > 0 ? -value : value;
+        int length = value < 0 ? 2 : 1;
+        for (long n = digits; n <= -10; n /= 10) length++;
+        if (length > config.maxNumberChars()) throw new IllegalArgumentException("Number too long");
+        reserve(length);
+        int end = size + length;
+        int index = end;
+        do {
+            output[--index] = (byte) ('0' - digits % 10);
+            digits /= 10;
+        } while (digits != 0);
+        if (value < 0) output[size] = '-';
+        size = end;
+    }
+
     final void numeric(Number number) {
+        if (number instanceof Integer || number instanceof Long || number instanceof Byte || number instanceof Short) {
+            signedInteger(number.longValue());
+            return;
+        }
         Class<?> type = number.getClass();
         int max = Math.min(config.maxNumberChars(), config.maxBytes() - size);
         String token;
@@ -45,8 +72,7 @@ abstract class Utf8Output {
         } else if (type == BigInteger.class) {
             checkMagnitude((BigInteger) number, max);
             token = number.toString();
-        } else if (number instanceof Integer || number instanceof Long || number instanceof Byte
-                || number instanceof Short || number instanceof Double d && Double.isFinite(d)
+        } else if (number instanceof Double d && Double.isFinite(d)
                 || number instanceof Float f && Float.isFinite(f)) {
             token = number.toString();
         } else {
@@ -63,67 +89,65 @@ abstract class Utf8Output {
 
     final void quoted(String text) {
         int n = text.length();
-        int i = 0;
+        int max = config.limits().maxStringLength();
+        if (n > max && (n > 2L * max || text.codePointCount(0, n) > max)) {
+            throw new IllegalArgumentException("String too long");
+        }
         put('"');
-        // Reserve once for ordinary ASCII, then use the full encoder from the first special character.
-        if (n <= config.limits().maxStringLength() && n < config.maxBytes() - size) {
-            reserve(n + 1);
+        int i = 0;
+        while (i < n) {
+            // UTF-8 needs at least one byte per remaining UTF-16 code unit.
+            reserve(n - i);
+            byte[] bytes = output;
+            int pos = size;
             while (i < n) {
                 char c = text.charAt(i);
-                if (c < 32 || c >= 128 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&') break;
-                output[size++] = (byte) c;
+                if (c >= 128 || !PLAIN[c]) break;
+                bytes[pos++] = (byte) c;
                 i++;
             }
-            if (i == n) {
-                output[size++] = '"';
-                return;
-            }
+            size = pos;
+            if (i == n) break;
+            int cp = text.codePointAt(i);
+            special(cp);
+            i += Character.charCount(cp);
         }
-        quotedTail(text, i);
+        put('"');
     }
 
-    private void quotedTail(String text, int i) {
-        int length = i;
-        while (i < text.length()) {
-            if (++length > config.limits().maxStringLength()) {
-                throw new IllegalArgumentException("String too long");
-            }
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            switch (cp) {
-                case '"', '\\' -> { put('\\'); put(cp); }
-                case '\n' -> ascii("\\n");
-                case '\r' -> ascii("\\r");
-                case '\t' -> ascii("\\t");
-                case '\b' -> ascii("\\b");
-                case '\f' -> ascii("\\f");
-                default -> {
-                    if (cp >= 0xd800 && cp <= 0xdfff) {
-                        throw new IllegalArgumentException("Unpaired surrogate");
-                    }
-                    if (cp < 32 || cp == '<' || cp == '>' || cp == '&' || cp == 0x2028 || cp == 0x2029) {
-                        ascii("\\u");
-                        for (int shift = 12; shift >= 0; shift -= 4) put(HEX.charAt(cp >>> shift & 15));
-                    } else if (cp < 0x80) {
-                        put(cp);
+    private void special(int cp) {
+        switch (cp) {
+            case '"', '\\' -> { put('\\'); put(cp); }
+            case '\n' -> ascii("\\n");
+            case '\r' -> ascii("\\r");
+            case '\t' -> ascii("\\t");
+            case '\b' -> ascii("\\b");
+            case '\f' -> ascii("\\f");
+            default -> {
+                if (cp >= 0xd800 && cp <= 0xdfff) {
+                    throw new IllegalArgumentException("Unpaired surrogate");
+                }
+                if (cp < 32 || cp == '<' || cp == '>' || cp == '&' || cp == 0x2028 || cp == 0x2029) {
+                    ascii("\\u");
+                    for (int shift = 12; shift >= 0; shift -= 4) put(HEX.charAt(cp >>> shift & 15));
+                } else if (cp < 0x80) {
+                    put(cp);
+                } else {
+                    if (cp < 0x800) {
+                        put(0xc0 | cp >>> 6);
                     } else {
-                        if (cp < 0x800) {
-                            put(0xc0 | cp >>> 6);
+                        if (cp < 0x10000) {
+                            put(0xe0 | cp >>> 12);
                         } else {
-                            if (cp < 0x10000) {
-                                put(0xe0 | cp >>> 12);
-                            } else {
-                                put(0xf0 | cp >>> 18);
-                                put(0x80 | cp >>> 12 & 63);
-                            }
-                            put(0x80 | cp >>> 6 & 63);
+                            put(0xf0 | cp >>> 18);
+                            put(0x80 | cp >>> 12 & 63);
                         }
-                        put(0x80 | cp & 63);
+                        put(0x80 | cp >>> 6 & 63);
                     }
+                    put(0x80 | cp & 63);
                 }
             }
         }
-        put('"');
     }
 
     final void ascii(String value) {

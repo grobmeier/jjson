@@ -21,7 +21,10 @@ The generated code calls record accessors directly. It shares the UTF-8 encoder 
 The writer buffers one compact document before it sends any bytes. Each writer annotation sets its own byte limit.
 Use version 13.4.0 for both the processor and Stream.
 Each generated adapter remembers a size estimate of up to 64 KiB for the next allocation.
-It allocates a separate byte array for each response. The array can grow up to the configured response limit.
+The transport receives a separate array for each response. It can retain the array without affecting later writes.
+The source build can reuse one cleared encoding buffer of at most 32 KiB per thread.
+The encoder detaches the buffer before it sends the response. Larger buffers remain local to the call.
+Dynamic properties share traversal state within one response. The converter keeps no model references between responses.
 
 ## Generated readers
 
