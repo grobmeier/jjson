@@ -21,8 +21,8 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Generate a read-only Spring MVC converter for a record annotated with
- * {@link GenerateJsonReader}. The application supplies Spring Web and registers the converter.
+ * Generate a Spring MVC request converter for a record annotated with
+ * {@link GenerateJsonReader}. Add {@link SpringMvcWriter} to also write responses.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.CLASS)

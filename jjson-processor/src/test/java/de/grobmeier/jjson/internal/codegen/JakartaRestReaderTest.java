@@ -82,7 +82,8 @@ public class JakartaRestReaderTest {
             assertTrue(fixture.accepts(fixture.type, MediaType.valueOf("Application/JSON; charset=UTF-8")));
             assertFalse(fixture.accepts(String.class, MediaType.APPLICATION_JSON_TYPE));
             assertFalse(fixture.accepts(fixture.type, null));
-            for (String media : List.of("text/json", "application/problem+json", "application/*", "*/*")) {
+            for (String media : List.of("text/json", "application/problem+json", "application/*", "*/*",
+                    "application/json;charset=UTF-16LE", "application/json;charset=iso-8859-1")) {
                 assertFalse(media, fixture.accepts(fixture.type, MediaType.valueOf(media)));
             }
         }

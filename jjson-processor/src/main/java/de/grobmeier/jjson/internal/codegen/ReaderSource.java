@@ -163,7 +163,7 @@ public final class ReaderSource {
                         name, root.javaType(), root.javaType(), name, rootCall, readers);
     }
 
-    private static String literal(String text) {
+    static String literal(String text) {
         var result = new StringBuilder("\"");
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);

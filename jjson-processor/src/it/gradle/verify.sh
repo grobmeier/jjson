@@ -110,6 +110,19 @@ build compileJava
 test -s "$generated/BomHttpMessageConverter.java"
 test -s "$classes/BomHttpMessageConverter.class"
 test ! -e "$generated/BomBodyReader.java"
+# Adding and removing a response writer must update the existing converter.
+cp "$model" "$fixture/read-only.txt"
+sed 's/^@GenerateJsonReader /@GenerateJsonReader @de.grobmeier.jjson.annotation.SpringMvcWriter @de.grobmeier.jjson.annotation.JakartaRestWriter /' \
+    "$fixture/read-only.txt" > "$model"
+build compileJava
+test -s "$classes/BomBodyWriter.class"
+test -s "$classes/BomHttpMessageConverter\$ResponseBody.class"
+cp "$fixture/read-only.txt" "$model"
+build compileJava
+test -s "$classes/BomHttpMessageConverter.class"
+test ! -e "$classes/BomHttpMessageConverter\$ResponseBody.class"
+test ! -e "$classes/BomBodyWriter.class"
+test ! -e "$generated/BomBodyWriter.java"
 cp "$fixture/original.java.txt" "$model"
 build compileJava
 test -s "$classes/BomReader.class"
