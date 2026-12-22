@@ -131,9 +131,6 @@ The wrapper adds no JSON nesting level.
 
 ## Maven configuration
 
-Install this checkout with `mvn -Dgpg.skip=true clean install` from the repository root.
-This example uses the local snapshot. The processor is absent from the 13.0.0 release.
-
 Add the dependencies and compiler configuration to your application POM.
 Use the same version for the processor and Stream.
 The [BOM](../jjson-bom/README.md) can supply the Stream version.
@@ -141,7 +138,7 @@ Specify the processor version in both places.
 
 ```xml
 <properties>
-    <jjson.version>13.0.1-SNAPSHOT</jjson.version>
+    <jjson.version>13.1.0</jjson.version>
     <maven.compiler.release>17</maven.compiler.release>
 </properties>
 <dependencies>
@@ -183,9 +180,7 @@ are compile-time dependencies. The only JJSON runtime dependency is
 
 ## Gradle configuration
 
-Run `mvn -Dgpg.skip=true clean install` from the JJSON repository root.
 Use the following Groovy configuration in your application's `build.gradle`.
-This example uses the local snapshot. The processor is absent from 13.0.0.
 
 ```groovy
 plugins {
@@ -193,10 +188,10 @@ plugins {
 }
 
 repositories {
-    mavenLocal()
+    mavenCentral()
 }
 
-def jjsonVersion = '13.0.1-SNAPSHOT'
+def jjsonVersion = '13.1.0'
 dependencies {
     implementation "de.grobmeier.json:jjson-stream:$jjsonVersion"
     compileOnly "de.grobmeier.json:jjson-processor:$jjsonVersion"
@@ -268,9 +263,10 @@ maps or nullable list items.
 
 ## Verify the example
 
-After the local installation, run the following command at the repository root.
+The repository tests use locally installed modules. Run these commands at the repository root.
 
 ```bash
+mvn -Dgpg.skip=true clean install
 bash jjson-processor/src/it/records/verify.sh
 ```
 
@@ -280,7 +276,8 @@ The separate `compare` profile generates schema readers for the flat, nested and
 To run the [standalone Gradle example](src/it/gradle/build.gradle) and its rebuild checks, use Gradle 9.8.1.
 
 ```bash
-gradle -p jjson-processor/src/it/gradle -PjjsonVersion=13.0.1-SNAPSHOT run
+version=$(mvn -q -N help:evaluate -Dexpression=project.version -DforceStdout)
+gradle -p jjson-processor/src/it/gradle -PjjsonVersion="$version" run
 bash jjson-processor/src/it/gradle/verify.sh
 ```
 

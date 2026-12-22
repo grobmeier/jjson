@@ -13,7 +13,7 @@ This software was originally developed for
 - [jjson-stream](jjson-stream/README.md) is the dependency-free Java 17 runtime
   for generated readers.
 - [jjson-processor](jjson-processor/README.md) generates readers for existing
-  Java records at compile time. It is available in this checkout after a local build.
+  Java records at compile time. It requires Java 17 or later.
 - [jjson-codegen-maven-plugin](jjson-codegen-maven-plugin/README.md) generates
   typed Java readers from local JSON contracts.
 
@@ -27,9 +27,9 @@ Starting with 13.0.0, Core, Stream, the Maven plugin and the BOM share one
 version. Earlier releases used 0.3.0 for Core and 12 for Stream and the
 plugin. The group ID, artifact IDs and Java packages stay the same.
 
-For a local build, run `mvn -Dgpg.skip=true clean install` from the repository
-root. The examples below use the development version `13.0.1-SNAPSHOT`.
-For a released build, use the same published version throughout your POM.
+Use version `13.1.0` for all JJSON dependencies and build tools.
+The [BOM](jjson-bom/README.md) manages Core and Stream. Specify the version
+of the record processor or Maven plugin separately.
 
 Add the core dependency to use the JSON model and annotation mapper.
 
@@ -37,7 +37,7 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>13.0.1-SNAPSHOT</version>
+  <version>13.1.0</version>
 </dependency>
 ```
 

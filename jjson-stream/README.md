@@ -5,7 +5,7 @@ and [schema plugin](../jjson-codegen-maven-plugin/README.md). It uses only `java
 Configure either generator at build time and add
 `de.grobmeier.json:jjson-stream` as an application dependency.
 The [JJSON BOM](../jjson-bom/README.md) manages the runtime version.
-Use the same version for the generator. These examples use a local snapshot.
+Use the same version for the generator.
 
 Call the generated reader's `read(byte[])` method with UTF-8 JSON. An object
 with fixed fields returns a typed record. A [dictionary](../jjson-codegen-maven-plugin/README.md#dynamic-maps)
@@ -21,12 +21,12 @@ the input included the key. A missing key and an explicit null both
 return null from `map.get(key)`.
 
 Use matching plugin and runtime versions when you regenerate a reader.
-The 13.0.1-SNAPSHOT runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
+The 13.1.0 runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
 for generated readers. Older generated readers still use the existing scanner.
 
 ## Stream a root array
 
-Regenerate a root-array reader with the 13.0.1-SNAPSHOT plugin and use the
+Regenerate a root-array reader with the 13.1.0 plugin and use the
 matching runtime. The generated reader takes a UTF-8 `InputStream` and a
 `Consumer` of the same item type as `read(byte[])`. This example uses the
 [scores contract](../jjson-codegen-maven-plugin/src/it/projection/src/main/schema/scores.json).
@@ -101,7 +101,7 @@ for (var path : paths) {
 `de.grobmeier.jjson.stream.JsonArraySession<Long>` with the default limits
 and 8 MiB per encoded item. The two-argument factory fixes the supplied
 limits for every call. It rejects null limits and non-positive byte limits.
-Generate the reader with the matching 13.0.1-SNAPSHOT plugin and runtime.
+Generate the reader with the matching 13.1.0 plugin and runtime.
 
 - Use one session per active read. Concurrent calls and calls from the
   session's own callback throw `IllegalStateException` before reading the

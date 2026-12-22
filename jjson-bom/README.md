@@ -4,13 +4,12 @@ The Maven bill of materials manages the versions of `jjson` and
 `jjson-stream`. Importing it adds no libraries to the classpath.
 Declare only the dependencies you use.
 
-This example uses a local build. Run `mvn -Dgpg.skip=true clean install`
-at the JJSON repository root first. For a released build, replace the
-snapshot with the published version.
+Specify the version of the record processor or Maven plugin separately.
+Use the same version as the BOM.
 
 ```xml
 <properties>
-  <jjson.version>13.0.1-SNAPSHOT</jjson.version>
+  <jjson.version>13.1.0</jjson.version>
 </properties>
 
 <dependencyManagement>
