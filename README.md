@@ -16,8 +16,8 @@ This software was originally developed for
 - [jjson-bom](jjson-bom/README.md) aligns the versions of the two Java libraries.
 - [jjson](jjson/README.md) contains the core JSON model and annotation mapper.
 - [jjson-stream](jjson-stream/README.md) is the dependency-free Java 17 runtime
-  for generated readers, HTTP response writers, dynamic JSON and explicit output mappings.
-- [jjson-processor](jjson-processor/README.md) generates readers and HTTP adapters
+  for generated readers and writers, dynamic JSON and explicit output mappings.
+- [jjson-processor](jjson-processor/README.md) generates readers, writers and HTTP adapters
   for Java records at compile time. It requires Java 17 or later.
 - [jjson-codegen-maven-plugin](jjson-codegen-maven-plugin/README.md) generates
   typed Java readers from local JSON contracts.
@@ -32,7 +32,7 @@ Starting with 13.0.0, Core, Stream, the Maven plugin and the BOM share one
 version. Earlier releases used 0.3.0 for Core and 12 for Stream and the
 plugin. The group ID, artifact IDs and Java packages stay the same.
 
-Use version `13.4.0` for all JJSON dependencies and build tools.
+Use version `13.5.0` for all JJSON dependencies and build tools.
 The [BOM](jjson-bom/README.md) manages Core and Stream. Specify the version
 of the record processor or Maven plugin separately.
 
@@ -42,7 +42,7 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>13.4.0</version>
+  <version>13.5.0</version>
 </dependency>
 ```
 
@@ -102,8 +102,8 @@ Child records can come from compiled dependencies. Ordinary readers need only `j
 
 For [standalone output](jjson-processor/README.md#standalone-record-writers), add `@GenerateJsonWriter`
 and call `ComponentWriter.write(component)`, `writeString(component)` or `writeTo(component, destination)`.
-Use matching source builds of the processor and Stream for this API, primitive `int`
-and [strict long tokens](jjson-processor/README.md#choose-the-integer-type). These features are absent from 13.4.0.
+Use the 13.5.0 processor and Stream for this API, primitive `int`
+and [strict long tokens](jjson-processor/README.md#choose-the-integer-type).
 
 To read HTTP requests, add an annotation to the selected root record.
 
@@ -124,14 +124,13 @@ With this configuration, one Spring converter reads and writes `Order`.
 For Jakarta REST, use `@JakartaRestReader` and `@JakartaRestWriter`.
 Each direction has its own byte limit. Both default to 1 MiB.
 
-The [response writers](jjson-processor/README.md#http-responses) require the
-13.4.0 processor and Stream runtime. Use a separate response record when
+Use the 13.5.0 processor and Stream runtime for [response writers](jjson-processor/README.md#http-responses). Use a separate response record when
 the request contains private fields. JJSON ignores Jackson annotations.
 
 For [typed list responses](jjson-processor/README.md#typed-list-responses-in-spring-mvc),
 register the generated list converter for a specific element record.
 Use [dynamic object components](jjson-processor/README.md#dynamic-object-components) for JSON maps inside typed responses.
-Both features require matching source builds of the processor and Stream.
+Use version 13.5.0 for both the processor and Stream.
 
 Use [`@JsonOptional` and `@JsonNullable`](jjson-processor/README.md#optional-and-nullable-components)
 to permit missing keys and explicit nulls independently. Use `JsonField<T>` to distinguish them in an update.

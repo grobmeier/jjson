@@ -33,9 +33,9 @@ Exceptions from that constructor propagate unchanged. The reader uses no reflect
 
 ## Standalone record writers
 
-Use the processor and Stream from the same source build for `@GenerateJsonWriter`,
-primitive `int` and `@JsonIntegerToken`. The 13.4.0 artifacts do not include these features.
-Use the build version in both the Maven or Gradle dependencies and the annotation processor path.
+Use version 13.5.0 of the processor and Stream for `@GenerateJsonWriter`,
+primitive `int` and `@JsonIntegerToken`.
+Use the same version for the dependencies and the annotation processor path.
 
 ```java
 package example;
@@ -71,8 +71,8 @@ can leave partial output and propagates as `IOException`.
 
 ## Typed list responses in Spring MVC
 
-Use matching source builds of Stream and the processor for `@SpringMvcListWriter` and
-`@JsonDynamicObject`. These annotations are absent from 13.4.0.
+Use version 13.5.0 of Stream and the processor for `@SpringMvcListWriter` and
+`@JsonDynamicObject`.
 
 ```java
 @SpringMvcListWriter(maxItems = 50, maxBytes = 1_048_576)
@@ -125,7 +125,7 @@ Use `@SpringMvcReader` with `@GenerateJsonReader` to generate both `OrderReader`
 `OrderHttpMessageConverter`. The converter reads requests for this record only.
 
 1. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
-   Use version 13.4.0 for Stream and the processor.
+   Use version 13.5.0 for Stream and the processor.
 2. Include Spring Web on the application's compile and runtime classpaths.
    Spring Boot 3.5 applications with `spring-boot-starter-web` already have it.
 3. Annotate the request record.
@@ -231,7 +231,7 @@ public class Orders {
 ### Configure the application
 
 1. Configure [Maven](#maven-configuration) or [Gradle](#gradle-configuration).
-   Use version 13.4.0 for Stream and the processor.
+   Use version 13.5.0 for Stream and the processor.
 2. Include the Jakarta REST API on the application compile classpath.
    If your application server supplies the API, use `jakarta.ws.rs:jakarta.ws.rs-api:3.1.0`
    with Maven scope `provided` or Gradle `compileOnly`. A framework such as Quarkus REST
@@ -247,7 +247,7 @@ Other records can continue to use Jackson.
 
 ## HTTP responses
 
-Use version 13.4.0 for both `jjson-processor` and `jjson-stream`. Regenerate the adapters after upgrading.
+Use version 13.5.0 for both `jjson-processor` and `jjson-stream`. Regenerate the adapters after upgrading.
 The reader annotations alone leave the existing response handling in place.
 
 ### Spring MVC
@@ -519,7 +519,7 @@ Specify the processor version in both places.
 
 ```xml
 <properties>
-    <jjson.version>13.4.0</jjson.version>
+    <jjson.version>13.5.0</jjson.version>
     <maven.compiler.release>17</maven.compiler.release>
 </properties>
 <dependencies>
@@ -572,7 +572,7 @@ repositories {
     mavenCentral()
 }
 
-def jjsonVersion = '13.4.0'
+def jjsonVersion = '13.5.0'
 dependencies {
     implementation "de.grobmeier.json:jjson-stream:$jjsonVersion"
     compileOnly "de.grobmeier.json:jjson-processor:$jjsonVersion"

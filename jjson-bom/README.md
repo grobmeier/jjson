@@ -9,7 +9,7 @@ Use the same version as the BOM.
 
 ```xml
 <properties>
-  <jjson.version>13.4.0</jjson.version>
+  <jjson.version>13.5.0</jjson.version>
 </properties>
 
 <dependencyManagement>

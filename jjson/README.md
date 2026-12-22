@@ -16,7 +16,7 @@ If you import the [JJSON BOM](../jjson-bom/README.md), omit the dependency versi
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>13.4.0</version>
+  <version>13.5.0</version>
 </dependency>
 ```
 
