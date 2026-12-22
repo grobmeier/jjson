@@ -1,0 +1,22 @@
+{
+  "title": "Component",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "bom-ref": {
+      "type": "string",
+      "x-java-name": "reference"
+    },
+    "name": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "bom-ref",
+    "name",
+    "version"
+  ]
+}

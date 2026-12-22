@@ -49,8 +49,8 @@ public class SchemaCompilerTest {
                                "items":{"type":"array","items":{"$ref":"#/$defs/Item"}}},
                  "$defs":{"Item":{"title":"Item","type":"object","additionalProperties":false}}}
                 """);
-        String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
-        assertEquals(source, ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        String source = SchemaDocument.generate(input, "example.generated", "Reader");
+        assertEquals(source, SchemaDocument.generate(input, "example.generated", "Reader"));
         assertFalse(source.contains("newSession("));
         compile(source);
     }
@@ -63,7 +63,7 @@ public class SchemaCompilerTest {
                   "name":{"type":"integer"},"price":{"type":"integer"},"prices":{"type":"integer"},
                   "ñ":{"type":"integer","x-java-name":"other"},"priceId":{"type":"integer"}}}
                 """);
-        String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
+        String source = SchemaDocument.generate(input, "example.generated", "Reader");
         assertTrue(source.contains("nameWord()"));
         assertFalse(source.contains("skipUnmatchedName"));
         assertEquals(6, source.split("acceptName", -1).length - 1);
@@ -112,7 +112,7 @@ public class SchemaCompilerTest {
         Path input = schema("""
                 {"title":"Doc","type":"object","properties":{"id":{"type":"integer"}}}
                 """);
-        String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
+        String source = SchemaDocument.generate(input, "example.generated", "Reader");
         assertTrue(source.contains("skipUnmatchedName(word)"));
         Path classes = compile(source);
         try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
@@ -138,7 +138,7 @@ public class SchemaCompilerTest {
         Path closed = schema("""
                 {"title":"Doc","type":"object","additionalProperties":false,"properties":{"id":{"type":"integer"}}}
                 """);
-        assertFalse(ReaderSource.emit(SchemaCompiler.compile(closed, "example.generated", "Reader"))
+        assertFalse(SchemaDocument.generate(closed, "example.generated", "Reader")
                 .contains("skipUnmatchedName"));
     }
 
@@ -150,7 +150,7 @@ public class SchemaCompilerTest {
                   "a\\\"b":{"type":"integer","x-java-name":"quote"},
                   "a\\nb":{"type":"integer","x-java-name":"newline"}}}
                 """);
-        String source = ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader"));
+        String source = SchemaDocument.generate(input, "example.generated", "Reader");
         assertFalse(source.contains("nameWord()"));
         compile(source);
     }
@@ -162,7 +162,7 @@ public class SchemaCompilerTest {
                   "title":"Item","type":["object","null"],"required":["name"],
                   "properties":{"name":{"type":"string"}}}}}
                 """);
-        Path classes = compile(ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        Path classes = compile(SchemaDocument.generate(input, "example.generated", "Reader"));
         try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
             var read = loader.loadClass("example.generated.Reader").getMethod("read", byte[].class);
             assertEquals(null, read.invoke(null, "null".getBytes(StandardCharsets.UTF_8)));
@@ -199,10 +199,10 @@ public class SchemaCompilerTest {
     @Test
     public void rejectsInvalidSchemaJsonAndJavaNames() throws Exception {
         Path input = schema("{\"title\":\"One\",\"title\":\"Two\",\"type\":\"object\"}");
-        assertThrows(IOException.class, () -> SchemaCompiler.compile(input, "example", "Reader"));
+        assertThrows(IOException.class, () -> SchemaDocument.generate(input, "example", "Reader"));
         Path valid = schema("{\"title\":\"Example\",\"type\":\"object\"}");
-        assertThrows(IllegalArgumentException.class, () -> SchemaCompiler.compile(valid, "../example", "Reader"));
-        assertThrows(IllegalArgumentException.class, () -> SchemaCompiler.compile(valid, "example", "class"));
+        assertThrows(IllegalArgumentException.class, () -> SchemaDocument.generate(valid, "../example", "Reader"));
+        assertThrows(IllegalArgumentException.class, () -> SchemaDocument.generate(valid, "example", "class"));
     }
 
     @Test
@@ -216,7 +216,7 @@ public class SchemaCompilerTest {
                  "properties":{%s,"nested":{"title":"Nested","type":"object",
                  "properties":{"v1":{"type":"boolean"}}}}}
                 """.formatted(fields));
-        Path classes = compile(ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        Path classes = compile(SchemaDocument.generate(input, "example.generated", "Reader"));
         try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
             var read = loader.loadClass("example.generated.Reader").getMethod("read", byte[].class);
             String prefix = "{\"v64\":64,\"v31\":31,\"v32\":32,\"v1\":1,\"nested\":{\"v1\":true}";
@@ -244,7 +244,7 @@ public class SchemaCompilerTest {
         Path input = schema("""
                 {"title":"JsonField","type":"object","properties":{%s}}
                 """.formatted(fields));
-        Path classes = compile(ReaderSource.emit(SchemaCompiler.compile(input, "example.generated", "Reader")));
+        Path classes = compile(SchemaDocument.generate(input, "example.generated", "Reader"));
         try (var loader = new URLClassLoader(new URL[] { classes.toUri().toURL() }, getClass().getClassLoader())) {
             var read = loader.loadClass("example.generated.Reader").getMethod("read", byte[].class);
             Object value = read.invoke(null, "{\"v2\":2,\"v64\":null,\"v65\":0}".getBytes(StandardCharsets.UTF_8));
@@ -265,8 +265,8 @@ public class SchemaCompilerTest {
         String contract = """
                 {"title":"Example","type":"object","properties":{%s}}
                 """;
-        var compiled = SchemaCompiler.compile(schema(contract.formatted(fields)), "example.generated", "Reader");
-        compile(ReaderSource.emit(compiled));
+        var compiled = SchemaDocument.generate(schema(contract.formatted(fields)), "example.generated", "Reader");
+        compile(compiled);
         fields.add("\"extra\":{\"type\":\"boolean\"}");
         rejected(contract.formatted(fields), "254 components");
     }
@@ -389,7 +389,7 @@ public class SchemaCompilerTest {
 
     private void rejected(String json, String expected) throws Exception {
         Path file = schema(json);
-        var failure = assertThrows(IllegalArgumentException.class, () -> SchemaCompiler.compile(file, "example", "Reader"));
+        var failure = assertThrows(IllegalArgumentException.class, () -> SchemaDocument.generate(file, "example", "Reader"));
         assertTrue(failure.getMessage(), failure.getMessage().contains(expected));
     }
 

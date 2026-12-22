@@ -20,6 +20,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamReadFeature;
+import de.grobmeier.jjson.internal.codegen.ReaderSource;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,7 +34,11 @@ final class SchemaDocument {
 
     private SchemaDocument() {}
 
-    static Object read(Path file) throws IOException {
+    static String generate(Path file, String packageName, String readerName) throws IOException {
+        return ReaderSource.fromSchema(read(file), packageName, readerName);
+    }
+
+    private static Object read(Path file) throws IOException {
         try (JsonParser parser = FACTORY.createParser(file.toFile())) {
             Object value = readValue(parser, parser.nextToken());
             if (parser.nextToken() != null) {

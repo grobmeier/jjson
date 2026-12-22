@@ -1,7 +1,7 @@
 # JJSON
 
 JJSON is a Java library for working with JSON. It provides a JSON object model,
-annotation-based binding, and schema-driven generation of typed JSON readers.
+annotation-based binding and typed readers generated from Java records or JSON schemas.
 
 This software was originally developed for
 [Time & Bill](https://timeandbill.de/), a time tracking application.
@@ -12,6 +12,8 @@ This software was originally developed for
 - [jjson](jjson/README.md) contains the core JSON model and annotation mapper.
 - [jjson-stream](jjson-stream/README.md) is the dependency-free Java 17 runtime
   for generated readers.
+- [jjson-processor](jjson-processor/README.md) generates readers for existing
+  Java records at compile time. It is available in this checkout after a local build.
 - [jjson-codegen-maven-plugin](jjson-codegen-maven-plugin/README.md) generates
   typed Java readers from local JSON contracts.
 
@@ -26,7 +28,7 @@ version. Earlier releases used 0.3.0 for Core and 12 for Stream and the
 plugin. The group ID, artifact IDs and Java packages stay the same.
 
 For a local build, run `mvn -Dgpg.skip=true clean install` from the repository
-root. The examples below use the development version `13.0.0-SNAPSHOT`.
+root. The examples below use the development version `13.0.1-SNAPSHOT`.
 For a released build, use the same published version throughout your POM.
 
 Add the core dependency to use the JSON model and annotation mapper.
@@ -35,7 +37,7 @@ Add the core dependency to use the JSON model and annotation mapper.
 <dependency>
   <groupId>de.grobmeier.json</groupId>
   <artifactId>jjson</artifactId>
-  <version>13.0.0-SNAPSHOT</version>
+  <version>13.0.1-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -52,6 +54,27 @@ and [number formats](jjson/README.md#decoding-and-escaping) before upgrading.
 The legacy `jjson-struts2` adapter ended with version `0.0.12`.
 
 ## Generated readers
+
+### From an existing Java record
+
+Add the [annotation processor](jjson-processor/README.md) to the compiler path.
+The processor reads scalars, [nested records and lists](jjson-processor/README.md#nested-records-and-lists).
+Components are required and non-null by default.
+
+```java
+@GenerateJsonReader
+public record Component(@JsonName("bom-ref") String reference, String name, String version) {}
+```
+
+Call `ComponentReader.read(utf8)` to return your own `Component`.
+Use [Maven](jjson-processor/README.md#maven-configuration) or
+[Gradle](jjson-processor/README.md#gradle-configuration) to compile the reader.
+Child records can come from compiled dependencies. Only `jjson-stream` is required at runtime.
+
+Use [`@JsonOptional` and `@JsonNullable`](jjson-processor/README.md#optional-and-nullable-components)
+to permit missing keys and explicit nulls independently. Use `JsonField<T>` to distinguish them in an update.
+
+### From a JSON schema
 
 Choose the fields your application needs in a local contract. The Maven
 plugin generates records and a reader that validates the contract while it
@@ -104,7 +127,7 @@ for the complete methodology and measurement intervals.
 
 Use Maven 3.9.6 or later. Replace any Ant build step with the
 [core Maven build](jjson/README.md#build-the-core). CI tests the reactor and a separate Maven
-consumer on Java 17, 21 and 25. The runtime and plugin target Java 17.
+consumer on Java 17, 21 and 25. Stream, the processor and the plugin target Java 17.
 A separate job builds and tests the core on Java 8.
 
 Run the unit tests on Java 17 or later.
@@ -132,6 +155,7 @@ mvn -B -ntp -Psbom-verifier,compatibility -Dgpg.skip=true clean install
 python3 scripts/check-packages.py
 bash jjson-codegen-maven-plugin/src/it/projection/verify.sh
 bash jjson-codegen-maven-plugin/src/it/compatibility/verify.sh
+bash jjson-processor/src/it/records/verify.sh
 ```
 
 The `compatibility` profile uses japicmp to check public and protected
@@ -142,9 +166,14 @@ incompatibilities that japicmp detects. See each library’s
 The first consumer imports the BOM and generates fresh readers. The second
 compiles against Core 0.3.0, Stream 12 and plugin 12. It runs that bytecode
 with the new libraries and checks the values and error location.
+The third compares record and schema readers on the same input. It runs without
+the processor on the application classpath.
+
+With Gradle 9.8.1 on your path, run `bash jjson-processor/src/it/gradle/verify.sh`
+to check [incremental builds](jjson-processor/README.md#incremental-builds).
 
 The `sbom-verifier` profile generates `target/bom.json` and `target/bom.xml`
-in each library and plugin module. SBOM Verifier checks completeness.
+in the libraries, processor and plugin. SBOM Verifier checks completeness.
 The package check compares the component coordinates in both formats with
 the POM. It also checks class versions and the licence and notice files
 in the binary, source and Javadoc JARs. CI retains each Java job's SBOMs
@@ -173,18 +202,18 @@ reference and advances development to the next patch snapshot.
 
 **Publication is automatic on deployment.** After preparation, run
 `scripts/release.sh perform` to build the tag and publish the parent,
-BOM, Core, Stream and Maven plugin to Maven Central. The deploy build
+BOM, Core, Stream, processor and Maven plugin to Maven Central. The deploy build
 excludes benchmarks. The combined command `scripts/release.sh release X.Y.Z`
 runs both steps.
 
-Core, Stream and the plugin each publish a CycloneDX JSON report and an
+Core, Stream, the processor and the plugin each publish a CycloneDX JSON report and an
 XML report. Maven checks both reports during `package` before GPG signs
 them during `verify`. Each report has a detached `.asc` signature.
 The parent and the Maven BOM publish POMs only.
 
 Run `bash scripts/check-release.sh` to test both deployment profiles locally.
 The check uses a disposable GPG key and a temporary Maven repository.
-It verifies the signatures on all six installed reports without uploading files.
+It verifies the signatures on all eight installed reports without uploading files.
 
 Use `scripts/release.sh publish-checkout` only to retry deployment from
 a verified `target/checkout` after confirming the original upload failed.

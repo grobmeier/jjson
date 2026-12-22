@@ -1,0 +1,45 @@
+{
+  "title": "Bom",
+  "type": "object",
+  "required": [
+    "metadata",
+    "components"
+  ],
+  "properties": {
+    "metadata": {
+      "title": "Metadata",
+      "type": "object",
+      "required": [
+        "timestamp"
+      ],
+      "properties": {
+        "timestamp": {
+          "type": "string"
+        }
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "title": "Component",
+        "type": "object",
+        "required": [
+          "bom-ref",
+          "tags"
+        ],
+        "properties": {
+          "bom-ref": {
+            "type": "string",
+            "x-java-name": "reference"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

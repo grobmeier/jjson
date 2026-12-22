@@ -10,7 +10,7 @@ snapshot with the published version.
 
 ```xml
 <properties>
-  <jjson.version>13.0.0-SNAPSHOT</jjson.version>
+  <jjson.version>13.0.1-SNAPSHOT</jjson.version>
 </properties>
 
 <dependencyManagement>
@@ -41,4 +41,6 @@ Maven manages build plugins separately. Set the
 [code generator](../jjson-codegen-maven-plugin/README.md) version to
 `${jjson.version}` under `build/plugins`. The [consumer example](../jjson-codegen-maven-plugin/src/it/projection/pom.xml)
 uses this configuration. The BOM does not change the Java requirements.
-Core targets Java 8. Stream and the plugin require Java 17 or later.
+For the [record processor](../jjson-processor/README.md), set the version explicitly
+on the provided dependency and the annotation processor path.
+Core targets Java 8. Stream, the processor and the plugin require Java 17 or later.

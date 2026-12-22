@@ -33,7 +33,7 @@ fi
 mvn -B -ntp "-P$profiles" -Dmaven.repo.local="$tmp/repository" \
   -Dmaven.repo.local.tail="$HOME/.m2/repository" clean install
 shopt -s nullglob
-for module in jjson jjson-stream jjson-codegen-maven-plugin; do
+for module in jjson jjson-stream jjson-processor jjson-codegen-maven-plugin; do
   for format in json xml; do
     files=("$tmp/repository/de/grobmeier/json/$module"/*/*-cyclonedx."$format")
     if [[ ${#files[@]} != 1 ]]; then

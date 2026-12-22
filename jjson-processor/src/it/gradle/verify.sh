@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+example=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$example/../../../.." && pwd)
+fixture=$(mktemp -d)
+trap 'rm -rf "$fixture"' EXIT
+cp -R "$example/build.gradle" "$example/settings.gradle" "$example/src" "$fixture/"
+mvn -B -ntp -q -N -f "$root/pom.xml" "$@" \
+    org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate \
+    -Dexpression=project.version -Doutput="$fixture/version"
+version=$(<"$fixture/version")
+options=(--offline --console=plain --info --no-build-cache "-PjjsonVersion=$version")
+for option in "$@"; do
+    if [[ $option == -Dmaven.repo.local=* ]]; then
+        options+=("$option")
+    fi
+done
+cd "$fixture"
+sources=src/main/java/example
+generated=build/generated/sources/annotationProcessor/java/main/example
+classes=build/classes/java/main/example
+log="$fixture/build.log"
+
+build() {
+    "${GRADLE:-gradle}" "${options[@]}" "$@" > "$log" 2>&1 || { cat "$log"; exit 1; }
+    grep -E '^> Task :compileJava|[Ii]ncremental compilation of|[Ff]ull recompilation|^Read ' "$log"
+}
+
+incremental() {
+    build run "$@"
+    if ! grep -q 'Incremental compilation of' "$log"; then
+        echo 'Expected Gradle to compile incrementally.' >&2
+        exit 1
+    fi
+}
+
+# A second root shares the same child. Keep it independent of the application.
+sed 's/record Bom(/record Catalog(/' "$sources/Bom.java" > "$sources/Catalog.java"
+build run
+test -s "$generated/CatalogReader.java"
+test -s "$classes/CatalogReader.class"
+build run
+grep -q ':compileJava UP-TO-DATE' "$log"
+
+echo '// Application edit' >> "$sources/Example.java"
+incremental
+
+# Change only the child's alias, then only its null and omission rules.
+child="$sources/Component.java"
+sed 's/bom-ref/id/' "$example/$child" > "$child"
+incremental --args='components id'
+sed 's/bom-ref/id/; s/@JsonOptional @JsonNullable //' "$example/$child" > "$child"
+incremental --args='components id required'
+cp "$generated/CatalogReader.java" "$fixture/CatalogReader.java"
+
+sed 's/"components"/"items"/' "$example/src/main/java/example/Bom.java" > "$sources/Bom.java"
+incremental --args='items id required'
+cp "$generated/BomReader.java" "$fixture/BomReader.java"
+build clean run --args='items id required'
+cmp "$generated/BomReader.java" "$fixture/BomReader.java"
+cmp "$generated/CatalogReader.java" "$fixture/CatalogReader.java"
+
+rm "$sources/Catalog.java"
+build run --args='items id required'
+test ! -e "$generated/CatalogReader.java"
+test ! -e "$classes/CatalogReader.class"
+# Repeat the alias change across a project boundary. The child needs only the annotations.
+mkdir -p "model/$sources"
+mv "$child" "model/$child"
+echo "include 'model'" >> settings.gradle
+cat > model/build.gradle <<'EOF'
+plugins { id 'java-library' }
+repositories { mavenLocal() }
+dependencies { compileOnly "de.grobmeier.json:jjson-processor:$jjsonVersion" }
+tasks.withType(JavaCompile).configureEach { options.release = 17 }
+EOF
+cat >> build.gradle <<'EOF'
+dependencies { implementation project(':model') }
+
+// Gradle 8.14 can skip compilation after a record annotation changes in a dependency.
+if (GradleVersion.current() < GradleVersion.version('9.8.1')) {
+    tasks.named('compileJava') {
+        inputs.files(classpath).withPropertyName('recordMetadata').withNormalizer(ClasspathNormalizer)
+    }
+}
+EOF
+build clean run --args='items id required'
+sed 's/@JsonOptional @JsonNullable //' "$example/$child" > "model/$child"
+build run --args='items bom-ref required'
+echo "Gradle reader checks passed."

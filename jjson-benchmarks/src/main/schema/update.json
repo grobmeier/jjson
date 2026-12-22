@@ -1,0 +1,15 @@
+{
+  "title": "ComponentUpdate",
+  "type": "object",
+  "required": ["bom-ref", "description"],
+  "properties": {
+    "bom-ref": {"type": "string", "x-java-name": "reference"},
+    "version": {"type": "string"},
+    "description": {"type": ["string", "null"]},
+    "tags": {
+      "type": ["array", "null"],
+      "items": {"type": "string"},
+      "x-java-presence": true
+    }
+  }
+}

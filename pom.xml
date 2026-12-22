@@ -34,6 +34,7 @@
     <modules>
         <module>jjson-bom</module>
         <module>jjson-stream</module>
+        <module>jjson-processor</module>
         <module>jjson-codegen-maven-plugin</module>
         <module>jjson</module>
     </modules>
