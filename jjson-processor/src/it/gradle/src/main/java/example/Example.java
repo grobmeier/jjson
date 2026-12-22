@@ -24,7 +24,7 @@ public class Example {
     public static void main(String[] args) {
         String list = args.length == 0 ? "components" : args[0];
         String key = args.length == 0 ? "bom-ref" : args[1];
-        String start = "{\"" + list + "\":[{\"" + key + "\":\"c1\"";
+        String start = "{\"" + list + "\":[{\"" + key + "\":\"c1\",\"revision\":1";
         check(start + ",\"version\":\"1\"}]}", "1");
         if (args.length < 3) {
             check(start + "}]}", null);
@@ -38,7 +38,10 @@ public class Example {
 
     private static void check(String json, String version) {
         Bom bom = BomReader.read(json.getBytes(UTF_8));
-        if (!bom.equals(new Bom(List.of(new Component("c1", version))))) {
+        if (!bom.equals(BomReader.read(BomWriter.write(bom)))) {
+            throw new AssertionError("Generated writer and reader disagree");
+        }
+        if (!bom.equals(new Bom(List.of(new Component("c1", 1, version))))) {
             throw new AssertionError(bom);
         }
     }

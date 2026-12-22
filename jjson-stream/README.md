@@ -8,6 +8,12 @@ The [JJSON BOM](../jjson-bom/README.md) manages the runtime version.
 Use the same version for the generator.
 For [dynamic JSON](#dynamic-json) or [explicit output mappings](#explicit-output-mappings), use Stream alone.
 
+## Standalone record writers
+
+The [generated standalone writer](../jjson-processor/README.md#standalone-record-writers) returns
+a UTF-8 byte array or a string. It can also write a complete buffered document to an output stream.
+The processor and Stream must come from the same source build. Version 13.4.0 lacks this API.
+
 ## Generated HTTP responses
 
 The [record processor](../jjson-processor/README.md#http-responses) generates Spring MVC converters and Jakarta REST writers.

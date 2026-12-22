@@ -53,7 +53,7 @@ public class RecordReaderProcessorTest {
 
     @Test
     public void reportsTheComponentLine() throws IOException {
-        for (String type : List.of("int", "double", "String[]", "java.util.Set<Long>", "java.util.ArrayList<Long>")) {
+        for (String type : List.of("short", "double", "String[]", "java.util.Set<Long>", "java.util.ArrayList<Long>")) {
             rejectComponent(type + " value", "Unsupported component type");
         }
         rejectComponent("@JsonName(\"\") String value", "nonempty JSON name");
@@ -69,6 +69,7 @@ public class RecordReaderProcessorTest {
     @Test
     public void rejectsMissingOrNullPrimitivesAndUnattachedAnnotations() throws IOException {
         for (String annotation : List.of("@JsonOptional", "@JsonNullable", "@JsonOptional @JsonNullable")) {
+            rejectComponent(annotation + " int count", "Use Integer");
             rejectComponent(annotation + " long count", "Use Long");
             rejectComponent(annotation + " boolean active", "Use Boolean");
             reject("package example;", "public record Item(" + annotation + " String label) {}",

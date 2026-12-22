@@ -17,10 +17,12 @@ package de.grobmeier.jjson.stream;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /**
- * Encoding support for generated HTTP converters. Each instance buffers one
- * response. The processor checks the record graph and nesting depth at compile time.
+ * Encoding support for generated record writers. Each instance buffers one
+ * document. The processor checks the record graph and nesting depth at compile time.
  */
 public abstract class JsonResponseBuffer extends Utf8Output {
     /** Create a response with the default value limits and a separate byte limit. */
@@ -78,6 +80,12 @@ public abstract class JsonResponseBuffer extends Utf8Output {
         if (index > 0) put(',');
     }
 
+    /** Check inclusive component bounds before writing the integer. */
+    protected final void integer(long value, long min, long max) {
+        if (value < min || value > max) throw new IllegalArgumentException("Integer outside bounds");
+        integer(value);
+    }
+
     /** Write an integer without boxing or allocating a decimal string. */
     protected final void integer(long value) {
         // Keep the magnitude negative so the minimum long is representable.
@@ -103,6 +111,16 @@ public abstract class JsonResponseBuffer extends Utf8Output {
         else if (value instanceof Boolean flag) ascii(flag ? "true" : "false");
         else if (value instanceof Number number) numeric(number);
         else throw new IllegalArgumentException("Unsupported JSON scalar");
+    }
+
+    /** Return an independent copy of the complete document. */
+    public byte[] toByteArray() {
+        return Arrays.copyOf(output, size);
+    }
+
+    /** Decode only the written bytes, without making an intermediate byte array. */
+    public String toUtf8String() {
+        return new String(output, 0, size, StandardCharsets.UTF_8);
     }
 
     /** Send the encoded bytes without closing or flushing the transport. */

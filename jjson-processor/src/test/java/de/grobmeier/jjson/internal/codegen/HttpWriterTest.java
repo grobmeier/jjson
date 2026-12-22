@@ -97,6 +97,48 @@ public class HttpWriterTest {
     }
 
     @Test
+    public void standaloneAndHttpWritersAgreeAndEnforceSeparateLimits() throws Exception {
+        String model = """
+                @GenerateJsonWriter(maxBytes=40) @SpringMvcWriter(maxBytes=41) @JakartaRestWriter(maxBytes=42)
+                public record Item(int id, boolean ok, @JsonName("key") String value) {}
+                """;
+        try (var f = fixture(model)) {
+            var mvc = f.spring();
+            var jakarta = f.jakarta();
+            var write = f.loadClass("example.ItemWriter").getMethod("write", f.type);
+            String expected = "{\"id\":-17,\"ok\":false,\"key\":\"";
+            for (int length = 40; length <= 43; length++) {
+                String text = "a".repeat(length - expected.length() - 2);
+                Object item = f.item(-17, false, text);
+                byte[] bytes = (expected + text + "\"}").getBytes(UTF_8);
+                if (length <= 40) {
+                    assertArrayEquals(bytes, (byte[]) write.invoke(null, item));
+                } else {
+                    var error = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                            () -> write.invoke(null, item));
+                    assertTrue(error.getCause() instanceof IllegalArgumentException);
+                }
+                var springOut = new Output();
+                if (length <= 41) {
+                    mvc.write(item, null, springOut);
+                    assertArrayEquals(bytes, springOut.toByteArray());
+                } else {
+                    invalid(mvc, item);
+                }
+                var restOut = new Output();
+                if (length <= 42) {
+                    jakarta.writeTo(item, f.type, f.type, null, null, null, restOut);
+                    assertArrayEquals(bytes, restOut.toByteArray());
+                } else {
+                    assertThrows(InternalServerErrorException.class, () ->
+                            jakarta.writeTo(item, f.type, f.type, null, null, null, restOut));
+                    assertEquals(0, restOut.size());
+                }
+            }
+        }
+    }
+
+    @Test
     public void warnsAboutJacksonVisibilityOnNestedResponsesOnly() throws Exception {
         Path root = temporary.newFolder().toPath();
         var annotation = Files.createDirectories(root.resolve("com/fasterxml/jackson/annotation")).resolve("JsonIgnore.java");
@@ -110,11 +152,12 @@ public class HttpWriterTest {
                     public record Child(@com.fasterxml.jackson.annotation.JsonIgnore String hidden) {}
                 }
                 """;
-        String message = "JJSON HTTP writers ignore @JsonIgnore on example.Item.Child";
+        String message = "JJSON record writers ignore @JsonIgnore on example.Item.Child";
         assertFalse(compile(root, "@GenerateJsonReader " + model, null, null).contains(message));
         var diagnostic = compile(root, "@SpringMvcWriter @JakartaRestWriter " + model, null, null);
         assertTrue(diagnostic, diagnostic.contains(message));
         assertEquals(diagnostic.indexOf(message), diagnostic.lastIndexOf(message));
+        assertTrue(compile(root, "@GenerateJsonWriter " + model, null, null).contains(message));
     }
 
     @Test
@@ -356,7 +399,7 @@ public class HttpWriterTest {
         compile(root, "@JakartaRestWriter " + MODEL, isolated, "Jakarta REST API");
         compile(root, "@JakartaRestWriter(maxBytes=Integer.MAX_VALUE) " + MODEL, null, "maxBytes");
         compile(root, "@SpringMvcWriter(maxBytes=0) " + MODEL, null, "maxBytes");
-        compile(root, "@SpringMvcWriter public record Item(int id) {}", null, "Unsupported component");
+        compile(root, "@SpringMvcWriter public record Item(short id) {}", null, "Unsupported component");
         compile(root, "@SpringMvcReader @SpringMvcWriter " + MODEL, null, "@GenerateJsonReader");
         var path = root.resolve("example/ItemHttpMessageConverter.java");
         Files.createDirectories(path.getParent());
@@ -364,5 +407,23 @@ public class HttpWriterTest {
         compile(root, "@GenerateJsonReader @SpringMvcWriter " + MODEL, null, "already exists");
         assertEquals("// application", Files.readString(path));
         assertFalse(Files.exists(root.resolve("example/ItemReader.java")));
+    }
+
+    @Test
+    public void strictLongBoundsApplyBeforeHttpOutput() throws Exception {
+        try (var f = fixture("""
+                @SpringMvcWriter @JakartaRestWriter
+                public record Item(@JsonIntegerToken(min=-1, max=1) long id) {}
+                """)) {
+            var jakarta = f.jakarta();
+            for (long value : new long[]{-2, 2}) {
+                var item = f.item(value);
+                invalid(f.spring(), item);
+                var output = new Output();
+                assertThrows(InternalServerErrorException.class, () ->
+                        jakarta.writeTo(item, f.type, f.type, null, null, null, output));
+                assertEquals(0, output.size());
+            }
+        }
     }
 }

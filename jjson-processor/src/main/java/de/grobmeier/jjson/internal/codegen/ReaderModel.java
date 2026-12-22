@@ -42,7 +42,18 @@ final class ReaderModel {
         }
     }
 
-    record Property(int index, String javaName, Value value, boolean trackPresence) {}
+    record IntegerToken(long min, long max) {
+        String arguments() {
+            return min + "L, " + max + "L";
+        }
+    }
+
+    record Property(int index, String javaName, Value value, boolean trackPresence, IntegerToken token) {
+        Property(int index, String javaName, Value value, boolean trackPresence) {
+            this(index, javaName, value, trackPresence, null);
+        }
+    }
+
     record Shape(String name, String methodSuffix, Map<String, Property> properties,
             List<String> required, boolean allowExtra) {
         Shape(String name, Map<String, Property> properties, List<String> required, boolean allowExtra) {

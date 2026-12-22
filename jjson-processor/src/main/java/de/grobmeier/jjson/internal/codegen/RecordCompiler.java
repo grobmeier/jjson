@@ -15,10 +15,12 @@
  */
 package de.grobmeier.jjson.internal.codegen;
 
+import de.grobmeier.jjson.annotation.JsonIntegerToken;
 import de.grobmeier.jjson.annotation.JsonName;
 import de.grobmeier.jjson.annotation.JsonNullable;
 import de.grobmeier.jjson.annotation.JsonOptional;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Contract;
+import de.grobmeier.jjson.internal.codegen.ReaderModel.IntegerToken;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Kind;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Property;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Shape;
@@ -111,7 +113,20 @@ final class RecordCompiler {
             }
             // Nullability belongs to this use of a child, not its cached record type.
             Value value = nullable ? field.value().asNullable() : field.value();
-            fields.put(key, new Property(fields.size(), javaName, value, trackPresence));
+            JsonIntegerToken rule = component.getAnnotation(JsonIntegerToken.class);
+            IntegerToken token = null;
+            if (rule != null) {
+                if (value.kind() != Kind.INTEGER) {
+                    error.accept(component, "Use @JsonIntegerToken only on long, Long or JsonField<Long>.");
+                    return null;
+                }
+                if (rule.min() > rule.max()) {
+                    error.accept(component, "Set @JsonIntegerToken min to a value less than or equal to max.");
+                    return null;
+                }
+                token = new IntegerToken(rule.min(), rule.max());
+            }
+            fields.put(key, new Property(fields.size(), javaName, value, trackPresence, token));
         }
         String name = type.getQualifiedName().toString();
         shapes.put(name, new Shape(name, suffix, fields, List.copyOf(required), true));
@@ -125,6 +140,7 @@ final class RecordCompiler {
         TypeMirror fieldType = component.asType();
         if (needsReference && fieldType.getKind().isPrimitive()) {
             String suggestion = switch (fieldType.getKind()) {
+                case INT -> "Integer";
                 case LONG -> "Long";
                 case BOOLEAN -> "Boolean";
                 default -> "a supported reference type";
@@ -173,6 +189,7 @@ final class RecordCompiler {
 
     private Resolved resolve(TypeMirror type, RecordComponentElement site, int depth, boolean listItem) {
         String name = switch (type.getKind()) {
+            case INT -> "int";
             case LONG -> "long";
             case BOOLEAN -> "boolean";
             default -> "";
@@ -198,7 +215,7 @@ final class RecordCompiler {
         Kind kind = switch (name) {
             case "java.lang.String" -> Kind.STRING;
             case "boolean", "java.lang.Boolean" -> Kind.BOOLEAN;
-            case "java.lang.Integer" -> Kind.INT32;
+            case "int", "java.lang.Integer" -> Kind.INT32;
             case "long", "java.lang.Long" -> Kind.INTEGER;
             case "java.math.BigDecimal" -> Kind.NUMBER;
             default -> null;

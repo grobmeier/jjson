@@ -1,7 +1,7 @@
-# Generate JSON readers and HTTP adapters for Java records
+# Generate JSON readers, writers and HTTP adapters for Java records
 
 Use Java 17 or later. Annotate a record in your application.
-The compiler generates a reader in the same package.
+The compiler generates the selected classes in the same package.
 You need no schema file or Maven code generation plugin.
 
 ```java
@@ -30,6 +30,44 @@ System.out.println(component.reference()); // c1
 
 The reader calls your canonical constructor directly in component order.
 Exceptions from that constructor propagate unchanged. The reader uses no reflection.
+
+## Standalone record writers
+
+Use the processor and Stream from the same source build for `@GenerateJsonWriter`,
+primitive `int` and `@JsonIntegerToken`. The 13.4.0 artifacts do not include these features.
+Use the build version in both the Maven or Gradle dependencies and the annotation processor path.
+
+```java
+package example;
+
+import de.grobmeier.jjson.annotation.GenerateJsonReader;
+import de.grobmeier.jjson.annotation.GenerateJsonWriter;
+import de.grobmeier.jjson.annotation.JsonIntegerToken;
+
+@GenerateJsonReader
+@GenerateJsonWriter(maxBytes = 65_536)
+public record Revision(@JsonIntegerToken(max = 9_007_199_254_740_991L) long generation, int count) {}
+```
+
+```java
+Revision value = new Revision(2, 4);
+byte[] bytes = RevisionWriter.write(value);
+String text = RevisionWriter.writeString(value); // {"generation":2,"count":4}
+RevisionWriter.writeTo(value, destination);     // java.io.OutputStream
+Revision copy = RevisionReader.read(bytes);
+```
+
+Omit `@GenerateJsonReader` if you only need output. Only Stream is required at runtime.
+The writer calls component accessors in declaration order. It applies aliases and
+[optional and nullable rules](#optional-and-nullable-components) to nested records too.
+Use a dedicated output record to exclude private values. Jackson annotations have no effect.
+
+Each call buffers one compact document. The writer counts UTF-8 bytes after escaping.
+The default is 1 MiB. Set `maxBytes` from 1 through 2,147,483,646. HTTP limits are independent.
+A null root, invalid component, runtime exception from an accessor or exceeded limit causes
+`IllegalArgumentException` with the message `Invalid JSON document.` before any bytes reach the destination.
+`writeTo` leaves the stream open and does not flush it. An I/O failure during the final write
+can leave partial output and propagates as `IOException`.
 
 ## Spring MVC request bodies
 
@@ -364,7 +402,25 @@ A value of `2.0` or `2e0` produces `TYPE` at `/month`. A value of `2147483648` p
 Check application rules such as the valid months separately.
 
 Use `Long` or `long` for signed 64-bit values. These types continue to accept `2.0` and `2e0` because their values are exact integers.
-Use `BigDecimal` when you need fractional values or decimal scale. Primitive `int` is unsupported.
+Use `BigDecimal` when you need fractional values or decimal scale.
+Primitive `int` uses the same token and range checks as `Integer` and requires a non-null value.
+
+To require an integer token for `long`, `Long` or `JsonField<Long>`, use
+[`@JsonIntegerToken`](#standalone-record-writers). Its inclusive `min` and `max` default to
+the signed 64-bit limits. It preserves the component's presence and null rules.
+The reader reports a JSON Pointer and a byte offset with each error.
+
+| Input for the `generation` component above | Result at `/generation` |
+| --- | --- |
+| `2`, `-1` or `9007199254740991` | Accepted |
+| `2.0`, `1e0` or `null` | `TYPE` |
+| Missing key | `REQUIRED` |
+| `1e` | `SYNTAX` |
+| `9007199254740992` | `MAXIMUM` |
+| `9223372036854775808` | `INTEGER_RANGE` |
+
+Set `min = 0` to reject negative values with `MINIMUM`. Standalone and HTTP writers
+check the same bounds before sending output.
 
 ### Track changes with JsonField
 
@@ -511,7 +567,7 @@ without this extra input on Gradle 9.8.1.
   Child records can be public top-level records or public member records inside public types.
   A top-level child can also request its own reader with `@GenerateJsonReader`.
   Use no type parameters on records.
-- Use `String`, `boolean`, `Boolean`, `Integer`, `long`, `Long` or `java.math.BigDecimal`.
+- Use `String`, `boolean`, `Boolean`, `int`, `Integer`, `long`, `Long` or `java.math.BigDecimal`.
   See [integer type rules](#choose-the-integer-type). Decimal values retain their scale.
 - Use `java.util.List<T>` for arrays. Each item must be a record, `String`, `Boolean`,
   `Integer`, `Long` or `BigDecimal`. A record inside a list can contain lists.
@@ -524,8 +580,8 @@ without this extra input on Gradle 9.8.1.
   A repeated declared key gives `DUPLICATE` even if the first value was an allowed null.
 - The reader checks the syntax of extra fields and skips their values.
   It rejects trailing input after the root object.
-- The compiler reports unsupported declarations and conflicting reader names.
-  Reserve the record name with the suffix `Reader` for the generated class.
+- The compiler reports unsupported declarations and conflicting generated names.
+  Reserve the record name with the suffix `Reader` or `Writer` for each selected class.
 
 Use `ComponentReader.read(utf8, new JsonReadLimits(8, 1024, 100))` to limit
 depth, string length and array size. Import `de.grobmeier.jjson.stream.JsonReadLimits`.

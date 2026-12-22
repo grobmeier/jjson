@@ -278,6 +278,7 @@ public final class ReaderSource {
             String variable = "value_" + property.javaName();
             String type = property.value().javaType();
             String initial = switch (type) {
+                case "int" -> "0";
                 case "long" -> "0L";
                 case "boolean" -> "false";
                 default -> "null";
@@ -291,7 +292,7 @@ public final class ReaderSource {
             } else {
                 arguments.add(variable);
             }
-            String expression = read(property.value(), collectionName(shape, property));
+            String expression = read(property.value(), collectionName(shape, property), property.token());
             cases.add("""
                     case %d -> {
                         %s = mark(%s, %d);
@@ -333,12 +334,19 @@ public final class ReaderSource {
     }
 
     private String read(Value value, String collectionMethod) {
+        return read(value, collectionMethod, null);
+    }
+
+    private String read(Value value, String collectionMethod, ReaderModel.IntegerToken token) {
         String call = switch (value.kind()) {
             case STRING -> value.size() == null ? "readString()"
                     : "readSizedString(" + value.size().min() + ", " + value.size().max() + ")";
             case BOOLEAN -> "readBoolean()";
             case INT32 -> "readInt32()";
             case INTEGER, NUMBER -> {
+                if (token != null) {
+                    yield "readIntegerToken(" + token.arguments() + ")";
+                }
                 String method = value.kind() == Kind.INTEGER ? "readInteger" : "readDecimal";
                 NumericRange range = value.range();
                 yield range == null ? method + "()" : method + "(" + bound(range.lower()) + ", "

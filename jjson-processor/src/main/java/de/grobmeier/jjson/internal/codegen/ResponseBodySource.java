@@ -20,7 +20,7 @@ import de.grobmeier.jjson.internal.codegen.ReaderModel.Property;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Shape;
 import de.grobmeier.jjson.internal.codegen.ReaderModel.Value;
 
-/** Generate the same private response encoder for both HTTP adapters. */
+/** Generate the record encoder shared by standalone writers and HTTP adapters. */
 final class ResponseBodySource {
     private final Contract contract;
     private final StringBuilder code = new StringBuilder();
@@ -30,11 +30,14 @@ final class ResponseBodySource {
     }
 
     static String forRecord(Contract contract, int maxBytes) {
+        return "    private volatile int capacity = 256;\n" + encoder(contract, maxBytes);
+    }
+
+    static String encoder(Contract contract, int maxBytes) {
         return new ResponseBodySource(contract).emit(maxBytes);
     }
 
     private String emit(int maxBytes) {
-        line(1, "private volatile int capacity = 256;");
         line(1, "private static final class ResponseBody extends de.grobmeier.jjson.stream.JsonResponseBuffer {");
         line(2, "ResponseBody(" + contract.root().javaType() + " value, int capacity) {");
         line(3, "super(" + maxBytes + ", capacity);");
@@ -95,15 +98,23 @@ final class ResponseBodySource {
             line(level, "if (" + name + " == null) {");
             line(level + 1, "scalar(null);");
             line(level, "} else {");
-            writeValue(type, name, level + 1);
+            writeField(property, name, level + 1);
             line(level, "}");
         } else {
-            if (!type.javaType().equals("long") && !type.javaType().equals("boolean")) {
+            if (!type.javaType().equals("int") && !type.javaType().equals("long") && !type.javaType().equals("boolean")) {
                 line(level, "java.util.Objects.requireNonNull(" + name + ");");
             }
-            writeValue(type, name, level);
+            writeField(property, name, level);
         }
         if (present != null) line(3, "}");
+    }
+
+    private void writeField(Property property, String value, int level) {
+        if (property.token() != null) {
+            line(level, "integer(" + value + ", " + property.token().arguments() + ");");
+        } else {
+            writeValue(property.value(), value, level);
+        }
     }
 
     private void writeValue(Value type, String value, int level) {

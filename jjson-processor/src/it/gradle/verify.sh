@@ -39,6 +39,7 @@ incremental() {
 sed 's/record Bom(/record Catalog(/' "$sources/Bom.java" > "$sources/Catalog.java"
 build run
 test -s "$generated/CatalogReader.java"
+test -s "$generated/CatalogWriter.java"
 test -s "$classes/CatalogReader.class"
 build run
 grep -q ':compileJava UP-TO-DATE' "$log"
@@ -53,6 +54,7 @@ incremental --args='components id'
 sed 's/bom-ref/id/; s/@JsonOptional @JsonNullable //' "$example/$child" > "$child"
 incremental --args='components id required'
 cp "$generated/CatalogReader.java" "$fixture/CatalogReader.java"
+cp "$generated/CatalogWriter.java" "$fixture/CatalogWriter.java"
 
 sed 's/"components"/"items"/' "$example/src/main/java/example/Bom.java" > "$sources/Bom.java"
 incremental --args='items id required'
@@ -60,6 +62,17 @@ cp "$generated/BomReader.java" "$fixture/BomReader.java"
 build clean run --args='items id required'
 cmp "$generated/BomReader.java" "$fixture/BomReader.java"
 cmp "$generated/CatalogReader.java" "$fixture/CatalogReader.java"
+
+cmp "$generated/CatalogWriter.java" "$fixture/CatalogWriter.java"
+# Remove only the writer annotation. The reader and the other root must remain.
+sed '/^@GenerateJsonWriter$/d' "$sources/Catalog.java" > "$fixture/reader-only.java"
+cp "$fixture/reader-only.java" "$sources/Catalog.java"
+build compileJava
+test -s "$classes/CatalogReader.class"
+test -s "$classes/BomWriter.class"
+test ! -e "$generated/CatalogWriter.java"
+test ! -e "$classes/CatalogWriter.class"
+test ! -e "$classes/CatalogWriter\$ResponseBody.class"
 
 rm "$sources/Catalog.java"
 build run --args='items id required'
@@ -88,6 +101,15 @@ EOF
 build clean run --args='items id required'
 sed 's/@JsonOptional @JsonNullable //' "$example/$child" > "model/$child"
 build run --args='items bom-ref required'
+# Change only the compiled child's integer bound. Both generated classes must change.
+checkBound() {
+    grep -Fq "readIntegerToken(-9223372036854775808L, ${1}L)" "$generated/BomReader.java"
+    grep -Fq ", -9223372036854775808L, ${1}L)" "$generated/BomWriter.java"
+}
+checkBound 2
+sed 's/@JsonOptional @JsonNullable //; s/max=2/max=3/' "$example/$child" > "model/$child"
+build run --args='items bom-ref required'
+checkBound 3
 # Use the API cached by the processor tests. The ordinary reader above needs no Jakarta classes.
 echo "dependencies { compileOnly 'jakarta.ws.rs:jakarta.ws.rs-api:3.1.0' }" >> build.gradle
 model="$sources/Bom.java"

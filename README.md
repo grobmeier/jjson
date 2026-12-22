@@ -100,6 +100,11 @@ Use [Maven](jjson-processor/README.md#maven-configuration) or
 [Gradle](jjson-processor/README.md#gradle-configuration) to compile the reader.
 Child records can come from compiled dependencies. Ordinary readers need only `jjson-stream` at runtime.
 
+For [standalone output](jjson-processor/README.md#standalone-record-writers), add `@GenerateJsonWriter`
+and call `ComponentWriter.write(component)`, `writeString(component)` or `writeTo(component, destination)`.
+Use matching source builds of the processor and Stream for this API, primitive `int`
+and [strict long tokens](jjson-processor/README.md#choose-the-integer-type). These features are absent from 13.4.0.
+
 To read HTTP requests, add an annotation to the selected root record.
 
 - [`@SpringMvcReader`](jjson-processor/README.md#spring-mvc-request-bodies) generates a converter that you register before Jackson.
