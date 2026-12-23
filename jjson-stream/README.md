@@ -12,14 +12,14 @@ For [dynamic JSON](#dynamic-json) or [explicit output mappings](#explicit-output
 
 The [generated standalone writer](../jjson-processor/README.md#standalone-record-writers) returns
 a UTF-8 byte array or a string. It can also write a complete buffered document to an output stream.
-Use version 13.5.0 of the processor and Stream.
+Use version 13.6.0 of the processor and Stream.
 
 ## Generated HTTP responses
 
 The [record processor](../jjson-processor/README.md#http-responses) generates Spring MVC converters and Jakarta REST writers.
 The generated code calls record accessors directly. It shares the UTF-8 encoder and [value limits](#document-limits) with dynamic JSON.
 The writer buffers one compact document before it sends any bytes. Each writer annotation sets its own byte limit.
-Use version 13.5.0 for both the processor and Stream.
+Use version 13.6.0 for both the processor and Stream.
 Each generated adapter remembers a size estimate of up to 64 KiB for the next allocation.
 The transport receives a separate array for each response. It can retain the array without affecting later writes.
 Stream can reuse one cleared encoding buffer of at most 32 KiB per thread.
@@ -42,12 +42,12 @@ the input included the key. A missing key and an explicit null both
 return null from `map.get(key)`.
 
 Use matching plugin and runtime versions when you regenerate a reader.
-The 13.5.0 runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
+The 13.6.0 runtime supports [direct field matching](../jjson-codegen-maven-plugin/README.md#matching-field-names)
 for generated readers. Older generated readers still use the existing scanner.
 
 ## Stream a root array
 
-Regenerate a root-array reader with the 13.5.0 plugin and use the
+Regenerate a root-array reader with the 13.6.0 plugin and use the
 matching runtime. The generated reader takes a UTF-8 `InputStream` and a
 `Consumer` of the same item type as `read(byte[])`. This example uses the
 [scores contract](../jjson-codegen-maven-plugin/src/it/projection/src/main/schema/scores.json).
@@ -122,7 +122,7 @@ for (var path : paths) {
 `de.grobmeier.jjson.stream.JsonArraySession<Long>` with the default limits
 and 8 MiB per encoded item. The two-argument factory fixes the supplied
 limits for every call. It rejects null limits and non-positive byte limits.
-Generate the reader with the matching 13.5.0 plugin and runtime.
+Generate the reader with the matching 13.6.0 plugin and runtime.
 
 - Use one session per active read. Concurrent calls and calls from the
   session's own callback throw `IllegalStateException` before reading the
@@ -257,7 +257,7 @@ for the complete application workload.
 
 ## Dynamic JSON
 
-Use `de.grobmeier.json:jjson-stream:13.5.0` on Java 17 or later. No annotation processor is required.
+Use `de.grobmeier.json:jjson-stream:13.6.0` on Java 17 or later. No annotation processor is required.
 
 ~~~java
 import de.grobmeier.jjson.stream.DynamicJson;
@@ -315,9 +315,48 @@ Both writers accept string-keyed maps, lists, strings, booleans, nulls and stand
 Use `BigDecimal` for exact decimal values. Cycles, unsupported types and unregistered models cause `IllegalArgumentException`.
 Exceptions from field functions propagate to the caller.
 
+## Streaming output
+
+Use `JsonOutputs.streamTo` in 13.6.0 to write large documents in chunks.
+Supply an iterator to produce array items on demand. For example, this method takes
+an iterator of rows and writes a document with a single array named `rows`.
+
+~~~java
+import de.grobmeier.jjson.stream.*;
+import java.io.*;
+import java.util.*;
+
+class Export {
+    record Row(int id, String label) {}
+
+    static void send(Iterator<Row> source, OutputStream destination) throws IOException {
+        var config = new DynamicJson(64 << 20, new JsonReadLimits(16, 65536, 100000), 128, 128);
+        var output = JsonOutputs.builder(config)
+                .register(Row.class, f -> f.field("id", Row::id).field("label", Row::label))
+                .build();
+        output.pretty().streamTo(Map.of("rows", source), destination);
+    }
+}
+~~~
+
+This example permits 100,000 rows and 64 MiB after escaping and indentation.
+Both limits apply. Use a fresh iterator for each write. You can also return an
+iterator from a registered field accessor. An exact class registration takes
+precedence over iterator handling. The caller manages the source and destination.
+
+The writer uses one buffer of up to 8 KiB per call. The destination must consume
+each chunk before its `write` method returns. Copy the supplied bytes if you queue them.
+The writer does not flush or close the stream. Memory use also depends on open
+containers, duplicate key checks, scalar conversions and the source.
+
+Any error can leave an incomplete document. Discard partial output. To withhold the
+download until encoding succeeds, write to a temporary file first. For small
+documents, `writeTo` checks the entire value before the first destination write.
+
 ## Document limits
 
-Both reading and writing buffer one complete document. Set limits for your input size and concurrent memory budget.
+Dynamic reads and buffered writes hold a complete document. The same document and
+value limits apply to streaming output. Set limits for your concurrency and memory budget.
 
 ~~~java
 var json = new DynamicJson(8 * 1024 * 1024, new JsonReadLimits(64, 65536, 50000), 1000, 256);
