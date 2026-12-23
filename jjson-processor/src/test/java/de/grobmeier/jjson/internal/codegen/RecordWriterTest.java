@@ -383,4 +383,46 @@ public class RecordWriterTest {
         compile(temporary.newFolder().toPath(),
                 "@GenerateJsonWriter public record Item(java.util.Map<String, Object> data) {}", null, "Unsupported");
     }
+
+    @Test
+    public void finiteDoublesAreOutputOnlyAndObservePresenceRules() throws Exception {
+        try (var f = fixture("""
+                import de.grobmeier.jjson.stream.JsonField;
+                @GenerateJsonWriter
+                public record Item(double amount, @JsonNullable Double rate, @JsonOptional Double extra,
+                        @JsonOptional @JsonNullable JsonField<Double> fee, java.util.List<Double> samples) {}
+                """)) {
+            for (double d : new double[]{0, -0.0, 0.07, -1.23, 1e8, Double.MAX_VALUE, Double.MIN_VALUE}) {
+                var item = f.item(d, null, null, new JsonField<Double>(false, null), List.of(d));
+                String expected = "{\"amount\":" + d + ",\"rate\":null,\"samples\":[" + d + "]}";
+                assertEquals(expected, f.text(item));
+                assertArrayEquals(expected.getBytes(UTF_8), f.bytes(item));
+                var stream = new ByteArrayOutputStream();
+                f.send(item, stream);
+                assertEquals(expected, stream.toString(UTF_8));
+            }
+            assertEquals("{\"amount\":1.0,\"rate\":0.0,\"extra\":-0.0,\"fee\":null,\"samples\":[]}",
+                    f.text(f.item(1.0, 0.0, -0.0, new JsonField<Double>(true, null), List.of())));
+            for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                var fee = new JsonField<>(true, 0.0);
+                f.invalid(f.item(bad, null, null, fee, List.of()));
+                f.invalid(f.item(0.0, bad, null, fee, List.of()));
+                f.invalid(f.item(0.0, null, bad, fee, List.of()));
+                f.invalid(f.item(0.0, null, null, new JsonField<>(true, bad), List.of()));
+                f.invalid(f.item(0.0, null, null, fee, List.of(1.0, bad)));
+            }
+        }
+        for (String type : List.of("double", "Double", "java.util.List<Double>")) {
+            compile(temporary.newFolder().toPath(),
+                    "@GenerateJsonReader @GenerateJsonWriter public record Item(" + type + " n) {}",
+                    null, "Unsupported component type");
+        }
+        compile(temporary.newFolder().toPath(), "@GenerateJsonWriter public record Item(@JsonNullable double n) {}",
+                null, "Use Double");
+        try (var f = fixture("@GenerateJsonWriter(maxBytes=9) public record Item(Double n) {}")) {
+            assertEquals("{\"n\":0.0}", f.text(f.item(0.0)));
+            f.invalid(f.item(-0.0));
+            f.invalid(f.item((Object) null));
+        }
+    }
 }

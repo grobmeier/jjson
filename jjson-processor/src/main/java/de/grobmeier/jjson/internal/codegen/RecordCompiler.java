@@ -163,6 +163,7 @@ final class RecordCompiler {
         if (needsReference && fieldType.getKind().isPrimitive()) {
             String suggestion = switch (fieldType.getKind()) {
                 case INT -> "Integer";
+                case DOUBLE -> "Double";
                 case LONG -> "Long";
                 case BOOLEAN -> "Boolean";
                 default -> "a supported reference type";
@@ -216,6 +217,7 @@ final class RecordCompiler {
     private Resolved resolve(TypeMirror type, RecordComponentElement site, int depth, boolean listItem) {
         String name = switch (type.getKind()) {
             case INT -> "int";
+            case DOUBLE -> "double";
             case LONG -> "long";
             case BOOLEAN -> "boolean";
             default -> "";
@@ -244,6 +246,7 @@ final class RecordCompiler {
             case "int", "java.lang.Integer" -> Kind.INT32;
             case "long", "java.lang.Long" -> Kind.INTEGER;
             case "java.math.BigDecimal" -> Kind.NUMBER;
+            case "double", "java.lang.Double" -> reading ? null : Kind.NUMBER;
             default -> null;
         };
         if (kind == null) {
