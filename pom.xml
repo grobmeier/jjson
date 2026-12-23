@@ -10,7 +10,7 @@
 
     <groupId>de.grobmeier.json</groupId>
     <artifactId>parent</artifactId>
-    <version>13.6.0</version>
+    <version>13.6.1-SNAPSHOT</version>
 
     <packaging>pom</packaging>
 
@@ -56,7 +56,7 @@
         <url>https://github.com/grobmeier/jjson</url>
         <connection>scm:git:https://github.com/grobmeier/jjson.git</connection>
         <developerConnection>scm:git:git@github.com:grobmeier/jjson.git</developerConnection>
-        <tag>parent-13.6.0</tag>
+        <tag>HEAD</tag>
     </scm>
 
     <properties>
