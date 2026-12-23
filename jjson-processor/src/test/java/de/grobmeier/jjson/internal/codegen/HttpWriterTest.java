@@ -546,4 +546,45 @@ public class HttpWriterTest {
         compile(root, "@SpringMvcListWriter public record Item(int id) {}", null, "already exists");
         assertEquals("// application", Files.readString(list));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void nestedDoublesAreCheckedBeforeAnyHttpOutput() throws Exception {
+        try (var f = fixture("""
+                @SpringMvcWriter @SpringMvcListWriter @JakartaRestWriter
+                public record Item(Price price) {
+                    public record Price(double amount, @JsonNullable Double rate) {}
+                    public java.util.List<Item> items() { return null; }
+                }
+                """)) {
+            var mvc = f.spring();
+            var jakarta = f.jakarta();
+            var list = (GenericHttpMessageConverter<Object>) f.loadClass("example.ItemListHttpMessageConverter")
+                    .getConstructor().newInstance();
+            var type = f.type.getMethod("items").getGenericReturnType();
+            var price = f.loadClass("example.Item$Price").getConstructors()[0];
+            var good = f.item(price.newInstance(-0.0, 0.19));
+            var expected = "{\"price\":{\"amount\":-0.0,\"rate\":0.19}}";
+            var single = new Output();
+            var array = new Output();
+            var body = new Output();
+            mvc.write(good, null, single);
+            list.write(List.of(good), type, null, array);
+            jakarta.writeTo(good, f.type, f.type, null, null, null, body);
+            assertEquals(expected, single.toString(UTF_8));
+            assertEquals("[" + expected + "]", array.toString(UTF_8));
+            assertEquals(expected, body.toString(UTF_8));
+            for (var bad : List.of(f.item(price.newInstance(Double.NaN, null)),
+                    f.item(price.newInstance(1.0, Double.NEGATIVE_INFINITY)))) {
+                invalid(mvc, bad);
+                var rejected = new Output();
+                assertThrows(HttpMessageNotWritableException.class, () ->
+                        list.write(List.of(good, bad), type, null, rejected));
+                assertFalse(rejected.opened);
+                assertThrows(InternalServerErrorException.class, () ->
+                        jakarta.writeTo(bad, f.type, f.type, null, null, null, rejected));
+                assertEquals(0, rejected.size());
+            }
+        }
+    }
 }

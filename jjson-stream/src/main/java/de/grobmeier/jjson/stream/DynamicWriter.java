@@ -17,6 +17,7 @@ package de.grobmeier.jjson.stream;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,6 +32,8 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
     private final Map<Class<?>, List<JsonOutputs.Field>> registry;
     private static final int MAX_RETAINED = 8192;
     private static final ThreadLocal<byte[]> SCRATCH = new ThreadLocal<>();
+    private static final int CHUNK_SIZE = 8192;
+    private OutputStream destination;
     private final boolean indented;
     private String[] recentKeys;
     private int[] keyOffsets;
@@ -44,18 +47,17 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
         Iterator<?> entries;
         Set<String> keys;
         int count;
-        boolean model;
+        List<JsonOutputs.Field> fields;
         boolean object;
 
         void open(Object value, List<JsonOutputs.Field> fields) {
             owner = value;
             count = 0;
             keys = null;
-            model = fields != null;
-            object = model || value instanceof Map<?, ?>;
-            if (model) {
-                entries = fields.iterator();
-            } else if (value instanceof Map<?, ?> map) {
+            this.fields = fields;
+            object = fields != null || value instanceof Map<?, ?>;
+            if (fields != null) return;
+            if (value instanceof Map<?, ?> map) {
                 entries = map.entrySet().iterator();
                 // Only these exact implementations guarantee distinct keys by String.equals.
                 // Keep independent checks for identity maps, subclasses and custom comparators.
@@ -63,7 +65,7 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
                     keys = new HashSet<>();
                 }
             } else {
-                entries = ((List<?>) value).iterator();
+                entries = value instanceof List<?> list ? list.iterator() : (Iterator<?>) value;
             }
         }
     }
@@ -128,6 +130,48 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
         destination.write(output, 0, size);
     }
 
+    void streamTo(Object root, OutputStream destination) throws IOException {
+        this.destination = destination;
+        output = new byte[Math.min(CHUNK_SIZE, byteLimit)];
+        try {
+            render(root);
+        } catch (WriteFailure failure) {
+            throw failure.getCause();
+        }
+        if (size > 0) destination.write(output, 0, size);
+    }
+
+    // Distinguish transport errors from an UncheckedIOException thrown by an accessor.
+    private static final class WriteFailure extends UncheckedIOException {
+        @java.io.Serial private static final long serialVersionUID = 8534579741226136118L;
+
+        WriteFailure(IOException cause) { super(cause); }
+    }
+
+    @Override
+    int reserveRun(int length) {
+        if (destination == null) return super.reserveRun(length);
+        reserve(1);
+        return Math.min(length, Math.min(output.length, byteLimit) - size);
+    }
+
+    @Override
+    void grow(int required) {
+        if (destination == null) {
+            super.grow(required);
+            return;
+        }
+        // reserve() already checked the complete byte budget. Fixed-width writes
+        // fit in an empty chunk. Only this call ever uses the destination buffer.
+        try {
+            destination.write(output, 0, size);
+        } catch (IOException failure) {
+            throw new WriteFailure(failure);
+        }
+        byteLimit -= size;
+        size = 0;
+    }
+
     @Override
     public void accept(Object key, Object entry) {
         if (!(key instanceof String name)) throw new IllegalArgumentException("Expected a string key");
@@ -144,12 +188,13 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
         while (depth != base) {
             Frame frame = stack[depth - 1];
             boolean object = frame.object;
-            if (!frame.entries.hasNext()) {
+            if (frame.fields != null ? frame.count == frame.fields.size() : !frame.entries.hasNext()) {
                 if (indented && frame.count != 0) line(depth - 1);
                 put(object ? '}' : ']');
                 depth--;
                 frame.owner = null;
                 frame.entries = null;
+                frame.fields = null;
                 frame.keys = null;
                 continue;
             }
@@ -159,15 +204,14 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
             }
             if (frame.count++ > 0) put(',');
             if (indented) line(depth);
-            Object next = frame.entries.next();
-            if (frame.model) {
-                var field = (JsonOutputs.Field) next;
+            if (frame.fields != null) {
+                var field = frame.fields.get(frame.count - 1);
                 quoted(field.key());
                 put(':');
                 if (indented) put(' ');
                 value(field.getter().apply(frame.owner));
             } else if (object) {
-                if (!(next instanceof Map.Entry<?, ?> entry) || !(entry.getKey() instanceof String key)) {
+                if (!(frame.entries.next() instanceof Map.Entry<?, ?> entry) || !(entry.getKey() instanceof String key)) {
                     throw new IllegalArgumentException("Expected a string key");
                 }
                 if (frame.keys != null && !frame.keys.add(key)) throw new IllegalArgumentException("Duplicate object key");
@@ -176,7 +220,7 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
                 if (indented) put(' ');
                 value(entry.getValue());
             } else {
-                value(next);
+                value(frame.entries.next());
             }
         }
     }
@@ -192,7 +236,8 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
             numeric(number);
         } else {
             var fields = registry.get(item.getClass());
-            if (fields == null && !(item instanceof Map<?, ?> || item instanceof List<?>)) {
+            if (fields == null && !(item instanceof Map<?, ?> || item instanceof List<?>)
+                    && !(destination != null && item instanceof Iterator<?>)) {
                 throw new IllegalArgumentException("Unsupported JSON value type");
             }
             if (ancestors + depth >= config.limits().maxDepth()) {
@@ -211,7 +256,8 @@ final class DynamicWriter extends Utf8Output implements BiConsumer<Object, Objec
     }
 
     private void writeKey(String key, int index) {
-        if (index > 8 || key.length() > 64 || depth == 1) {
+        // Cached offsets refer to one contiguous document and cannot survive a chunk boundary.
+        if (destination != null || index > 8 || key.length() > 64 || depth == 1) {
             quoted(key);
             return;
         }

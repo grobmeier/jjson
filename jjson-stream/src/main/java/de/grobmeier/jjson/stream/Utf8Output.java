@@ -29,11 +29,14 @@ abstract class Utf8Output {
     }
 
     final DynamicJson config;
+    // Bytes available to the current buffer, excluding chunks already sent.
+    int byteLimit;
     byte[] output;
     int size;
 
     Utf8Output(DynamicJson config) {
         this.config = config;
+        byteLimit = config.maxBytes();
     }
 
     final void signedInteger(long value) {
@@ -59,7 +62,7 @@ abstract class Utf8Output {
             return;
         }
         Class<?> type = number.getClass();
-        int max = Math.min(config.maxNumberChars(), config.maxBytes() - size);
+        int max = Math.min(config.maxNumberChars(), byteLimit - size);
         String token;
         if (type == BigDecimal.class) {
             BigDecimal decimal = (BigDecimal) number;
@@ -97,17 +100,17 @@ abstract class Utf8Output {
         int i = 0;
         while (i < n) {
             // UTF-8 needs at least one byte per remaining UTF-16 code unit.
-            reserve(n - i);
+            int end = i + reserveRun(n - i);
             byte[] bytes = output;
             int pos = size;
-            while (i < n) {
+            while (i < end) {
                 char c = text.charAt(i);
                 if (c >= 128 || !PLAIN[c]) break;
                 bytes[pos++] = (byte) c;
                 i++;
             }
             size = pos;
-            if (i == n) break;
+            if (i == end) continue;
             int cp = text.codePointAt(i);
             special(cp);
             i += Character.charCount(cp);
@@ -151,23 +154,33 @@ abstract class Utf8Output {
     }
 
     final void ascii(String value) {
-        int length = value.length();
-        reserve(length);
-        for (int i = 0; i < length; i++) output[size++] = (byte) value.charAt(i);
+        int i = 0;
+        while (i < value.length()) {
+            int end = i + reserveRun(value.length() - i);
+            while (i < end) output[size++] = (byte) value.charAt(i++);
+        }
     }
 
     final void put(int b) {
-        if (size >= config.maxBytes()) throw new IllegalArgumentException("Maximum document length exceeded");
+        if (size >= byteLimit) throw new IllegalArgumentException("Maximum document length exceeded");
         if (size == output.length) reserve(1);
         output[size++] = (byte) b;
     }
 
     final void reserve(int n) {
-        if (n > config.maxBytes() - size) throw new IllegalArgumentException("Maximum document length exceeded");
+        if (n > byteLimit - size) throw new IllegalArgumentException("Maximum document length exceeded");
         int required = size + n;
-        if (required > output.length) {
-            long capacity = Math.max(required, 2L * output.length);
-            output = Arrays.copyOf(output, (int) Math.min(capacity, config.maxBytes()));
-        }
+        if (required > output.length) grow(required);
+    }
+
+    // Strings and number tokens can span several chunks. Fixed-width writes stay contiguous.
+    int reserveRun(int length) {
+        reserve(length);
+        return length;
+    }
+
+    void grow(int required) {
+        long capacity = Math.max(required, 2L * output.length);
+        output = Arrays.copyOf(output, (int) Math.min(capacity, byteLimit));
     }
 }

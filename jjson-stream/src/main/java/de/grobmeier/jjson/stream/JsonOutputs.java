@@ -69,6 +69,24 @@ public final class JsonOutputs {
         new DynamicWriter(config, registry, indented).writeTo(value, output);
     }
 
+    /**
+     * Write UTF-8 chunks as encoding proceeds. In addition to the buffered value types,
+     * consume unregistered {@link java.util.Iterator} values once as arrays. All document
+     * and value limits apply. The caller owns the iterators and the destination.
+     * The destination must consume each chunk synchronously. The buffer is reused
+     * only during this call. This method does not flush or close the stream.
+     * Any failure can leave a prefix
+     * at the destination. Use {@link #writeTo} to validate before the first write.
+     *
+     * @param value root value, including null
+     * @param destination output stream for this document
+     * @throws IOException if a destination write fails
+     * @throws IllegalArgumentException if the value is invalid or exceeds a limit
+     */
+    public void streamTo(Object value, OutputStream destination) throws IOException {
+        new DynamicWriter(config, registry, indented).streamTo(value, Objects.requireNonNull(destination));
+    }
+
     public static final class Builder {
         private final DynamicJson config;
         private final Map<Class<?>, List<Field>> entries = new LinkedHashMap<>();

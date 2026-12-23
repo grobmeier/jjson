@@ -119,7 +119,8 @@ final class ResponseBodySource {
             writeField(property, name, level + 1);
             line(level, "}");
         } else {
-            if (!type.javaType().equals("int") && !type.javaType().equals("long") && !type.javaType().equals("boolean")) {
+            if (!type.javaType().equals("int") && !type.javaType().equals("long")
+                    && !type.javaType().equals("boolean") && !type.javaType().equals("double")) {
                 line(level, "java.util.Objects.requireNonNull(" + name + ");");
             }
             writeField(property, name, level);
