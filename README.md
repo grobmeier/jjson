@@ -11,6 +11,8 @@ or use Core to edit a JSON tree.
 This software was originally developed for
 [Time & Bill](https://timeandbill.de/), a time tracking application.
 
+[Support my work on JSON readers, writers and framework integrations](https://github.com/sponsors/grobmeier) · [Discuss paid support](mailto:cg@grobmeier.de?subject=jjson%20support)
+
 ## Modules
 
 - [jjson-bom](jjson-bom/README.md) aligns the versions of the two Java libraries.
